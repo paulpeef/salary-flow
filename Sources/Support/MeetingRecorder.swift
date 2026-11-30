@@ -82,8 +82,12 @@ import Foundation
         didSet { UserDefaults.standard.set(showInPanel, forKey: "meetings.showInPanel") }
     }
     @Published var minimizeSpokenly = UserDefaults.standard.object(forKey: "meetings.minimizeSpokenly") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(minimizeSpokenly, forKey: "meetings.minimizeSpokenly") }
+        didSet {
+            UserDefaults.standard.set(minimizeSpokenly, forKey: "meetings.minimizeSpokenly")
+            if !minimizeSpokenly { stopWindowTask?.cancel() }
+        }
     }
+    private var stopWindowTask: Task<Void, Never>?
     @Published private(set) var screenGranted = CGPreflightScreenCaptureAccess()
     @Published var myZoomName = UserDefaults.standard.string(forKey: "meetings.myZoomName") ?? "" {
         didSet { UserDefaults.standard.set(myZoomName, forKey: "meetings.myZoomName") }
@@ -256,6 +260,7 @@ import Foundation
     }
 
     private func start() async throws {
+        stopWindowTask?.cancel()
         status = "Запускаю запись Spokenly…"
         let pid = try await spokenPID(launch: true)
         let now = Date()
@@ -446,8 +451,9 @@ import Foundation
             let pid = try await spokenPID(launch: false)
             let presentation = minimizeSpokenly && linked ? SpokenlyStopWindow(pid: pid) : nil
             let result = try await Task.detached { try MeetingAX.record(false, pid: pid) }.value
-            if result == .sent, let presentation {
-                Task { await presentation.minimizeNewWindow() }
+            if result == .sent, minimizeSpokenly, let presentation {
+                stopWindowTask?.cancel()
+                stopWindowTask = Task { await presentation.minimizeNewWindow() }
             }
             if result == .sent && owned {
                 // Do not report stopped while Spokenly still writes this session.

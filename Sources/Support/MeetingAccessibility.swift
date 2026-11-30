@@ -313,7 +313,7 @@ enum MeetingAX {
     private let app: NSRunningApplication
     private let root: AXUIElement
     private let previousApp: NSRunningApplication?
-    private let previouslyVisible: [AXUIElement]
+    private let previouslyVisible: [AXUIElement]?
     private let wasHidden: Bool
     private let started = ProcessInfo.processInfo.systemUptime
 
@@ -323,40 +323,64 @@ enum MeetingAX {
         root = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(root, 0.15)
         previousApp = NSWorkspace.shared.frontmostApplication
-        wasHidden = app.isHidden
-        guard let windows = MeetingAX.value(root, "AXWindows") as? [AXUIElement] else { return nil }
-        previouslyVisible = wasHidden ? [] : windows.filter {
+        wasHidden = app.isHidden || MeetingAX.value(root, "AXHidden") as? Bool == true
+        let windows = MeetingAX.value(root, "AXWindows") as? [AXUIElement]
+        previouslyVisible = wasHidden ? [] : windows?.filter {
             MeetingAX.value($0, "AXMinimized") as? Bool != true
         }
     }
 
+    // Spokenly attaches the prompt to its existing History window. AXWindows
+    // lists the parent, and AXChildren (not always AXSheets) exposes the sheet.
+    private func isTranscriptionSheet(_ sheet: AXUIElement) -> Bool {
+        guard MeetingAX.text(sheet, "AXRole") == "AXSheet" else { return false }
+        let headings = ["ready to transcribe", "готово к расшифровке", "готово к транскрибации"]
+        let children = MeetingAX.children(sheet)
+        let labels = children + children.filter { MeetingAX.text($0, "AXRole") == "AXGroup" }.flatMap { MeetingAX.children($0) }
+        return labels.contains { label in
+            MeetingAX.text(label, "AXRole") == "AXStaticText" &&
+                ["AXValue", "AXTitle", "AXDescription"].contains { headings.contains(MeetingAX.text(label, $0).lowercased()) }
+        }
+    }
+
     func minimizeNewWindow() async {
-        for _ in 0..<24 {
-            let elapsed = ProcessInfo.processInfo.systemUptime - started
-            // Do not undo a deliberate app switch or interaction after Stop.
-            let inputs: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
-            guard !Task.isCancelled, !app.isTerminated, elapsed < 4,
-                  inputs.allSatisfy({ CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) >= elapsed })
-            else { return }
-            if app.isActive, let window = MeetingAX.element(root, "AXFocusedWindow"),
-               MeetingAX.text(window, "AXRole") == "AXWindow",
-               MeetingAX.value(window, "AXMinimized") as? Bool != true {
-                let wasVisible = previouslyVisible.contains { CFEqual($0, window) }
-                if !wasVisible {
-                    let minimized = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
-                    if minimized != .success && (wasHidden || previouslyVisible.isEmpty) && previousApp != app {
-                        app.hide()
+        let inputs: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+        var lastCheck = started
+        var wasActive = previousApp == app
+        while !Task.isCancelled && !app.isTerminated {
+            let now = ProcessInfo.processInfo.systemUptime
+            let elapsed = now - started
+            guard elapsed < 30 else { return }
+            let active = app.isActive
+            let idle = inputs.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? 0
+            if active && wasActive && idle < now - lastCheck { return }
+            wasActive = active
+            lastCheck = now
+            if !app.isHidden && MeetingAX.value(root, "AXHidden") as? Bool != true {
+                let windows = MeetingAX.children(root, "AXWindows")
+                for window in windows where MeetingAX.value(window, "AXMinimized") as? Bool != true {
+                    if isTranscriptionSheet(window) || MeetingAX.children(window).contains(where: isTranscriptionSheet) {
+                        // macOS can disable the minimize button while a sheet is
+                        // attached. Hiding leaves both the sheet and audio intact.
+                        let hidden = AXUIElementSetAttributeValue(root, kAXHiddenAttribute as CFString, kCFBooleanTrue)
+                        if hidden == .success || app.hide() { return }
                     }
                 }
-                // Spokenly sometimes reuses a window that the user already had
-                // open. In that case just return focus to their previous app.
-                if let previousApp, previousApp != app, !previousApp.isTerminated,
-                   app.isActive || NSWorkspace.shared.frontmostApplication == nil {
-                    previousApp.activate(options: [])
+                // Other Spokenly versions present a new regular window.
+                if elapsed < 4, idle >= elapsed, active, let previouslyVisible,
+                   let window = MeetingAX.element(root, "AXFocusedWindow"),
+                   MeetingAX.text(window, "AXRole") == "AXWindow",
+                   MeetingAX.value(window, "AXMinimized") as? Bool != true {
+                    if !previouslyVisible.contains(where: { CFEqual($0, window) }) {
+                        let result = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
+                        if result != .success && (wasHidden || previouslyVisible.isEmpty) && previousApp != app { app.hide() }
+                    }
+                    if app.isActive, let previousApp, previousApp != app, !previousApp.isTerminated {
+                        previousApp.activate(options: [])
+                    }
                 }
-                if !wasVisible || previousApp != app { return }
             }
-            do { try await Task.sleep(nanoseconds: 90_000_000) } catch { return }
+            do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return }
         }
     }
 }

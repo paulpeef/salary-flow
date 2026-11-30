@@ -90,6 +90,22 @@ func checkMeetingTranscripts(_ check: (String, Bool) -> Void) {
     let conflicts = names + [sample(1, "Антон"), sample(3, "Антон"), sample(17, "Антон")]
     let disputed = MeetingTranscript.render(mic: [], system: words, turns: turns, samples: conflicts, micStart: date, systemStart: date)
     check("конфликт Zoom оставляет метку голоса", disputed.contains("Голос 1 — Беру."))
+    func shortReply(_ statuses: [String], start: Double = 0.55, end: Double = 0.95,
+                    mic: [MeetingWord] = [], matches: [MeetingVoiceMatch]? = nil) -> String {
+        let samples = statuses.enumerated().map { index, status in
+            ZoomSample(time: date.addingTimeInterval(Double(index) * 0.8), names: ["Ольга"], status: status, windows: 1, nodes: 4)
+        }
+        return MeetingTranscript.render(mic: mic, system: [.init(start: start, end: end, text: "Спасибо.")],
+            turns: [.init(start: 0.4, end: 1.1, voice: "a", matches: matches)], samples: samples,
+            micStart: date.addingTimeInterval(-1), systemStart: date)
+    }
+    let frames = ["tile-border", "tile-caption-border", "tile-border"]
+    check("три наблюдения рамки подписывают короткий ответ", shortReply(frames).contains("Ольга — Спасибо."))
+    check("два наблюдения рамки недостаточны", !shortReply(Array(frames.prefix(2))).contains("Ольга —"))
+    check("короткая серия с плавающей панелью не подтверждает слово", !shortReply(["tile-border", "sharing-panel", "tile-border"]).contains("Ольга —"))
+    check("слово у края короткой серии остаётся без имени", !shortReply(frames, start: 0.1, end: 0.77).contains("Ольга —"))
+    check("слово микрофона между чтениями исключает короткую подпись", !shortReply(frames, mic: [.init(start: 2.1, end: 2.2, text: "я")]).contains("Ольга —"))
+    check("частичное совпадение с другим голосом блокирует короткую подпись", !shortReply(frames, matches: [.init(start: 0.6, end: 0.7, name: "Антон")]).contains("Ольга —"))
     let longTurn = [MeetingVoice(start: 0, end: 16, voice: "a")]
     let wordsInTurn = (0..<15).map { MeetingWord(start: Double($0) + 0.1, end: Double($0) + 0.7, text: "слово") }
     let blinking = [1, 2, 3, 8, 10, 11, 12, 13].map { sample($0, "Ольга") } + [sample(4, "Антон")]

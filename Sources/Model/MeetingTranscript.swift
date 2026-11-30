@@ -73,7 +73,8 @@ enum MeetingTranscript {
         }
         // A continuous run also works with models that return long segments
         // or when the local diarizer is unavailable. Missing samples end a run.
-        var runs: [(name: String, start: Double, end: Double, observations: Int)] = []
+        let borders: Set<String> = ["tile-border", "tile-caption-border"]
+        var runs: [(name: String, start: Double, end: Double, observations: Int, allBorders: Bool)] = []
         for (first, next) in zip(samples, samples.dropFirst()) {
             guard first.names.count == 1, first.names == next.names,
                   next.time > first.time, next.time.timeIntervalSince(first.time) < 2.5 else { continue }
@@ -81,8 +82,9 @@ enum MeetingTranscript {
             if runs.last?.end == start, runs.last?.name == first.names[0] {
                 runs[runs.count - 1].end = end
                 runs[runs.count - 1].observations += 1
+                if !borders.contains(next.status) { runs[runs.count - 1].allBorders = false }
             } else {
-                runs.append((first.names[0], start, end, 2))
+                runs.append((first.names[0], start, end, 2, borders.contains(first.status) && borders.contains(next.status)))
             }
         }
         var votes: [String: [String: Int]] = [:]
@@ -188,7 +190,9 @@ enum MeetingTranscript {
         let micOffset = micStart.timeIntervalSince(baseline)
         let myTokens = mic.map { Token(start: $0.start + micOffset, end: $0.end + micOffset, speaker: "Я", text: $0.text) }
         var remoteTokens = [Token]()
-        var i = 0, z = 0
+        var i = 0, z = 0, micIndex = 0
+        let micToSystem = micStart.timeIntervalSince(systemStart)
+        var shortBorderNames: [(index: Int, name: String)] = []
         for word in system.sorted(by: { $0.start < $1.start }) {
             while i < turns.count && turns[i].end <= word.start { i += 1 }
             let midpoint = (word.start + word.end) / 2
@@ -249,6 +253,16 @@ enum MeetingTranscript {
                     // a visual label or a competing, overlapping voice window.
                     let conflict = acousticNames.count > 1 || visual.map { !acousticNames.subtracting([$0]).isEmpty } == true
                     speaker = (conflict ? nil : (visual ?? acoustic)) ?? "Голос \(numbers[voice]!)"
+                    if visual == nil, acousticNames.isEmpty, byVoice.count <= 1, z < runs.count {
+                        let run = runs[z]
+                        if run.allBorders, run.observations >= 3, run.end - run.start >= 1.5,
+                           run.start + 0.2 <= word.start, word.end <= run.end - 0.2 {
+                            while micIndex < localWords.count && localWords[micIndex].end + micToSystem < word.start - 0.4 { micIndex += 1 }
+                            if micIndex == localWords.count || localWords[micIndex].start + micToSystem > word.end + 0.4 {
+                                shortBorderNames.append((remoteTokens.count, run.name))
+                            }
+                        }
+                    }
                 }
             } else if byVoice.count <= 1, z < runs.count, runs[z].start <= word.start, runs[z].end >= word.end,
                       strongest.flatMap({ localLabels[$0.index] ?? labels[turns[$0.index].voice] }).map({ $0 == runs[z].name }) != false {
@@ -289,6 +303,9 @@ enum MeetingTranscript {
             }
             if !conflict { for j in first..<cursor { remoteTokens[j].speaker = left.speaker } }
         }
+        // These names belong only to the observed words. Do not use them as
+        // anchors to extend the label to unobserved neighbours.
+        for match in shortBorderNames { remoteTokens[match.index].speaker = match.name }
         if let collectWords {
             collectWords(remoteTokens.map { AttributedWord(start: $0.start - systemOffset, end: $0.end - systemOffset,
                                                           speaker: $0.speaker, text: $0.text) })
