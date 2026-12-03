@@ -3,13 +3,13 @@
     <channel>
         <title>SalaryFlow</title>
         <item>
-            <title>1.19.5</title>
-            <pubDate>Mon, 30 Nov 2026 08:53:55 +0000</pubDate>
-            <sparkle:version>1.19.5</sparkle:version>
-            <sparkle:shortVersionString>1.19.5</sparkle:shortVersionString>
+            <title>1.20.0</title>
+            <pubDate>Thu, 03 Dec 2026 13:19:49 +0000</pubDate>
+            <sparkle:version>1.20.0</sparkle:version>
+            <sparkle:shortVersionString>1.20.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/paulpeef/salary-flow/releases/download/v1.19.5/SalaryFlow-1.19.5.zip" length="4351970" type="application/octet-stream" sparkle:edSignature="N9/xwWw6yRe4/1gOejDDMOSZig6pODcBTSAIF3gmkydaey9r4HrX9+ed1wtcKJZ8I2z1a/HG5NLiGVfE0UIJBw=="/>
+            <enclosure url="https://github.com/paulpeef/salary-flow/releases/download/v1.20.0/SalaryFlow-1.20.0.zip" length="4391820" type="application/octet-stream" sparkle:edSignature="4n1PcVDufgx/IlIdEv/krE0Hu8aFatLL9wmYGWVPs3MbYahAdW7q4yIghITxNQO3vUyOfsCEEY5w6waWS4w2Cw=="/>
         </item>
     </channel>
 </rss>
