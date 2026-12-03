@@ -517,18 +517,23 @@ private struct MeetingBeads: View {
                             .init(color: devices.sharing ? purple : b, location: 0.97),
                             .init(color: (devices.sharing ? purple : b).opacity(0), location: 1)
                         ]), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
+                    var rimInk = Path()
+                    var rimShadow = Path()
                     func trace(_ active: Bool, bottomEdge: Bool = false, _ draw: (inout Path) -> Void) {
                         var path = Path()
                         draw(&path)
                         var stroke = StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: active ? [] : [0.7, 3])
-                        if bottomEdge && gap > 0 {
-                            var edge = ctx
-                            edge.clip(to: Path(CGRect(x: 0, y: band, width: size.width, height: size.height - band)))
-                            stroke.lineWidth = 2.4
-                            edge.stroke(path, with: .color(.black.opacity(0.64)), style: stroke)
-                            stroke.lineWidth = 1.2
+                        if bottomEdge {
+                            // Composite the whole rim once. Drawing each segment's shadow
+                            // over the previous segment's color leaves a dark dot at the join.
+                            rimInk = rimInk.union(path.strokedPath(stroke))
+                            if gap > 0 {
+                                stroke.lineWidth = 2.4
+                                rimShadow = rimShadow.union(path.strokedPath(stroke))
+                            }
+                        } else {
+                            ctx.stroke(path, with: tint, style: stroke)
                         }
-                        ctx.stroke(path, with: tint, style: stroke)
                     }
                     let bottom = gap > 0 ? band + 1.5 : band - 0.7
                     let r = min(7, gap / 2)
@@ -570,6 +575,12 @@ private struct MeetingBeads: View {
                             }
                         }
                     }
+                    if gap > 0 {
+                        var edge = ctx
+                        edge.clip(to: Path(CGRect(x: 0, y: band, width: size.width, height: size.height - band)))
+                        edge.fill(rimShadow, with: .color(.black.opacity(0.64)))
+                    }
+                    ctx.fill(rimInk, with: tint)
                     if devices.sharing {
                         trace(true) { p in
                             p.move(to: CGPoint(x: right + wing, y: 2))
