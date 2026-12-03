@@ -16,10 +16,21 @@ struct MeetingBlock: View {
 }
 
 struct MeetingSettings: View {
+    @AppStorage(MeetingIndicator.preference) private var showDevices = true
     @ObservedObject private var recorder = MeetingRecorder.shared
 
     var body: some View {
         Form {
+            Section("Во время звонка") {
+                Toggle("Показывать состояние звонка у чёлки", isOn: $showDevices)
+                if showDevices {
+                    Text("Zoom и Google Meet. Янтарный фон слева означает, что включён микрофон. Зелёный справа загорается при включённой камере. При показе экрана рядом с камерой появляется фиолетовый значок дисплея. Перечёркнутый значок означает, что устройство выключено.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if !AXIsProcessTrusted() {
+                        Button("Разрешить универсальный доступ") { _ = MeetingAX.permission() }
+                    }
+                }
+            }
             Section("Запись встреч") {
                 Toggle("Включить запись встреч", isOn: Binding(get: { recorder.enabled }, set: recorder.setEnabled))
                     .disabled(!recorder.canChangeEnabled)

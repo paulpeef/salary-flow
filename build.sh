@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 
 APP_NAME="SalaryFlow"
 BUNDLE_ID="io.github.paulpeef.salaryflow"
-VERSION="${VERSION:-1.19.5}"
+VERSION="${VERSION:-1.20.0}"
 FEED_URL="https://raw.githubusercontent.com/paulpeef/salary-flow/main/appcast.xml"
 # Публичный ключ проверки обновлений. Приватный лежит в связке ключей
 # разработчика и в секретах репозитория — сюда он не попадает никогда.
@@ -53,7 +53,7 @@ swiftc -parse-as-library -O \
   Sources/Model/FocusTimer.swift Sources/Model/Snippets.swift \
   Sources/Model/AppModel.swift \
   Sources/Model/MeetingTranscript.swift Sources/Model/MeetingVoiceMatching.swift Sources/Support/MeetingReference.swift Sources/Support/MeetingGoogle.swift Sources/UI/MeetingBlock.swift Sources/UI/MeetingExtraSettings.swift \
-  Sources/Support/MeetingAccessibility.swift Sources/Support/MeetingChat.swift Sources/Support/MeetingProcessing.swift \
+  Sources/Support/MeetingIndicator.swift Sources/Support/MeetingAccessibility.swift Sources/Support/MeetingChat.swift Sources/Support/MeetingProcessing.swift \
   Sources/Support/MeetingZoomBanner.swift Sources/Support/MeetingRecorder.swift Sources/Support/MeetingDelivery.swift \
   Sources/UI/PanelView.swift \
   Sources/UI/SettingsView.swift \

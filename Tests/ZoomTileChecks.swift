@@ -2,6 +2,56 @@ import AppKit
 import CoreText
 
 func checkZoomTiles(_ check: (String, Bool) -> Void) {
+    var devices = CallDevices()
+    devices.read("Mute, currently unmuted", zoom: true)
+    devices.read("Start Video (⌘⇧V)", zoom: true)
+    check("кнопки Zoom описывают обратное действие", devices.mic == [true] && devices.camera == [false])
+    var meet = CallDevices()
+    meet.read("Mute", zoom: false)
+    check("кнопка выключения звука участника Meet пропущена", meet.mic.isEmpty)
+    meet.read("Включить микрофон (⌘D)", zoom: false)
+    meet.read("Turn off camera (⌘E)", zoom: false)
+    meet.read("Leave call", zoom: false)
+    check("Meet сообщает независимые состояния", meet.mic == [false] && meet.camera == [true] && meet.leave)
+    meet.read("Turn off microphone", zoom: false)
+    check("противоречивые показания остаются неопределёнными", meet.mic.count == 2)
+    for (label, zoom) in [("Stop Share (⌘⇧S)", true), ("Stop presenting", false), ("Остановить демонстрацию", true)] {
+        var call = CallDevices()
+        call.read(label, zoom: zoom)
+        check("своя демонстрация: " + label, call.sharing && call.mic.isEmpty && call.camera.isEmpty)
+    }
+    for label in ["Share Screen", "Present now", "Alex is presenting", "Stop participant sharing"] {
+        var call = CallDevices()
+        call.read(label, zoom: true)
+        check("нет признака своей демонстрации: " + label, !call.sharing)
+    }
+    for (label, mic, cam): (String, Bool, Bool) in [
+        ("Zoom Meeting, your audio is muted, your video is on", false, true),
+        ("Zoom Meeting, your audio is unmuted, your video is off", true, false),
+        ("Конференция, звук выключен, видео включено", false, true)
+    ] {
+        var state = CallDevices()
+        state.read(label, zoom: true)
+        check("Zoom сообщает состояние звонка в заголовке " + label, state.mic == [mic] && state.camera == [cam])
+    }
+    var toolbar = CallDevices()
+    toolbar.read("Audio, Audio unmuted", zoom: true)
+    toolbar.read("Video started", zoom: true)
+    check("плавающая панель Zoom при включённых устройствах", toolbar.mic == [true] && toolbar.camera == [true])
+    var preview = CallDevices()
+    preview.read("Always show this preview when joining", zoom: true)
+    preview.read("Video: Video started.", zoom: true)
+    check("камера в окне предпросмотра Zoom", preview.preview && preview.camera == [true])
+    var continuity = IndicatorContinuity()
+    _ = continuity.update(("Zoom", preview), now: 10)
+    check("окно сохраняется при перестройке Zoom", continuity.update(nil, now: 11)?.1.camera == [true])
+    check("потерянная кнопка кратко сохраняет состояние", continuity.update(("Zoom", CallDevices(preview: true)), now: 12)?.1.camera == [true])
+    check("потерянная кнопка становится неизвестной", continuity.update(("Zoom", CallDevices(preview: true)), now: 14)?.1.camera == [])
+    var stopped = CallDevices(camera: [false], preview: true)
+    _ = continuity.update(("Zoom", stopped), now: 15)
+    stopped.camera = [true]
+    check("возврат камеры принимается сразу", continuity.update(("Zoom", stopped), now: 16)?.1.camera == [true])
+    check("после выхода виджет скрывается", continuity.update(nil, now: 21) == nil)
     let parsed = MeetingAX.tileName(role: "Video render", labels: ["Example Person, Computer audio unmuted, Video on"])
     check("из плитки Zoom читается только имя", parsed == "Example Person")
     check("строка списка участников не считается плиткой",

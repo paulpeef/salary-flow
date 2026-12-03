@@ -72,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
         _ = MeetingRecorder.shared
+        MeetingIndicator.shared.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
