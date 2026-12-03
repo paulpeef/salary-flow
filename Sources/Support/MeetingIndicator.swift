@@ -8,12 +8,14 @@ struct CallDevices: Equatable {
     var sharing = false
     var leave = false
     var preview = false
+    var miniWindow = false
 
     mutating func read(_ label: String, zoom: Bool) {
         // AX labels often append a keyboard shortcut or a second description.
         let action = label.lowercased().components(separatedBy: CharacterSet(charactersIn: ",(\n")).first?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if zoom {
+            if ZoomMeetingWindow.isExpandCommand(label) { miniWindow = true }
             for part in label.lowercased().components(separatedBy: CharacterSet(charactersIn: ",.:;\n")) {
                 switch part.trimmingCharacters(in: .whitespaces) {
                 case "your audio is muted", "audio muted", "currently muted", "your audio is not connected",
@@ -127,8 +129,8 @@ private enum CallProbe {
             // Before joining, the app menu can still describe the last call.
             // The preview checkbox and device controls belong to this window.
             if controls.preview { return controls }
-            guard main || floating || result.sharing else { continue }
-            inMeeting = inMeeting || main || floating || controls.sharing
+            guard main || floating || controls.miniWindow || result.sharing else { continue }
+            inMeeting = inMeeting || main || floating || controls.miniWindow || controls.sharing
             result.mic.formUnion(controls.mic)
             result.camera.formUnion(controls.camera)
             result.sharing = result.sharing || controls.sharing
@@ -144,6 +146,7 @@ private enum CallProbe {
                     menu.read(MeetingAX.text(item, "AXTitle"), zoom: true)
                 }
             }
+            if menu.miniWindow { inMeeting = true }
             if !menu.mic.isEmpty { result.mic = menu.mic; inMeeting = true }
             if !menu.camera.isEmpty { result.camera = menu.camera; inMeeting = true }
         }
@@ -230,6 +233,119 @@ private enum CallProbe {
     }
 }
 
+enum ZoomMeetingWindow {
+    static func isExpandCommand(_ label: String) -> Bool {
+        let text = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return ["show full meeting window", "exit minimal view", "exit minimal video", "show meeting",
+                "back to meeting", "открыть окно конференции на полный экран", "выйти из минимального видео",
+                "выйти из минимального представления", "показать конференцию", "вернуться к конференции"].contains(text)
+    }
+
+    private static func isMain(_ window: AXUIElement) -> Bool {
+        MeetingAX.text(window, "AXIdentifier") == "zm.meeting.window.main"
+    }
+
+    private static func bringForward(_ app: NSRunningApplication) {
+        app.unhide()
+        app.activate(options: [])
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetAttributeValue(root, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    }
+
+    private static func raise(_ window: AXUIElement, app: NSRunningApplication) {
+        if MeetingAX.value(window, "AXMinimized") as? Bool == true {
+            AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        }
+        bringForward(app)
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+    }
+
+    private static func expandButton(in window: AXUIElement) -> AXUIElement? {
+        let floating = MeetingAX.text(window, "AXTitle").lowercased() == "zoom floating video window"
+        var queue = [window]
+        var index = 0
+        while index < queue.count {
+            let node = queue[index]
+            index += 1
+            let role = MeetingAX.text(node, "AXRole")
+            if ["AXButton", "AXMenuButton"].contains(role) {
+                let keys = floating ? ["AXTitle", "AXDescription", "AXHelp"] : ["AXTitle", "AXDescription"]
+                if keys.contains(where: { key in
+                    let label = MeetingAX.text(node, key)
+                    return isExpandCommand(label) || (floating && ["expand", "развернуть"].contains(label.lowercased()))
+                }) { return node }
+                continue
+            }
+            if ["AXTable", "AXList", "AXWebArea", "AXStaticText", "AXMenu"].contains(role) { continue }
+            queue.append(contentsOf: MeetingAX.children(node).prefix(160 - queue.count))
+        }
+        return nil
+    }
+
+    private static func expand(_ control: AXUIElement, root: AXUIElement, app: NSRunningApplication) -> Bool {
+        bringForward(app)
+        let result = AXUIElementPerformAction(control, kAXPressAction as CFString)
+        guard result == .success || result == .cannotComplete else { return false }
+        for _ in 0..<15 {
+            Thread.sleep(forTimeInterval: 0.1)
+            if let main = MeetingAX.children(root, "AXWindows").first(where: isMain) {
+                raise(main, app: app)
+                return true
+            }
+        }
+        return false
+    }
+
+    static func show() {
+        guard AXIsProcessTrusted() else { return }
+        for app in MeetingAX.zoomIDs.flatMap({ NSRunningApplication.runningApplications(withBundleIdentifier: $0) }) {
+            let root = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(root, 0.25)
+            if let bar = MeetingAX.element(root, "AXMenuBar"),
+               let meeting = MeetingAX.children(bar).first(where: {
+                   ["meeting", "конференция"].contains(MeetingAX.text($0, "AXTitle").lowercased())
+               }) {
+                for menu in MeetingAX.children(meeting) {
+                    if let exit = MeetingAX.children(menu).first(where: {
+                        MeetingAX.value($0, "AXEnabled") as? Bool == true &&
+                            isExpandCommand(MeetingAX.text($0, "AXTitle"))
+                    }), expand(exit, root: root, app: app) { return }
+                }
+            }
+            let windows = MeetingAX.children(root, "AXWindows")
+            // The hidden main window can coexist with the floating video window.
+            // Leave mini mode first, then resolve the newly restored AX window.
+            for window in windows where !isMain(window) {
+                guard !["zoom workplace", "settings", "настройки"].contains(MeetingAX.text(window, "AXTitle").lowercased()),
+                      let control = expandButton(in: window) else { continue }
+                if expand(control, root: root, app: app) { return }
+            }
+            if let main = windows.first(where: isMain) {
+                raise(main, app: app)
+                return
+            }
+            if let bar = MeetingAX.element(root, "AXMenuBar"),
+               let windowMenu = MeetingAX.children(bar).first(where: {
+                   ["window", "окно"].contains(MeetingAX.text($0, "AXTitle").lowercased())
+               }) {
+                for menu in MeetingAX.children(windowMenu) {
+                    if let item = MeetingAX.children(menu).first(where: {
+                        ["zoom meeting", "конференция zoom"].contains(MeetingAX.text($0, "AXTitle").lowercased())
+                    }) {
+                        bringForward(app)
+                        if AXUIElementPerformAction(item, kAXPressAction as CFString) == .success { return }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private final class MeetingClickButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 private final class MenuBandPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
@@ -238,7 +354,17 @@ private final class MenuBandPanel: NSPanel {
 final class MeetingIndicator {
     static let shared = MeetingIndicator()
     static let preference = "showMeetingDeviceIndicator"
+    static let clickPreference = "openZoomMeetingOnIndicatorClick"
+    private var clickEnabled: Bool {
+        UserDefaults.standard.object(forKey: Self.clickPreference) as? Bool ?? true
+    }
+    func refreshClickTargets() {
+        display(previous)
+    }
+
     private var panel: NSPanel?
+    private var clickPanels: [NSPanel] = []
+    private var opening = false
     private var hosting: NSHostingView<AnyView>?
     private var continuity = IndicatorContinuity()
     private var previous: Badge?
@@ -266,6 +392,7 @@ final class MeetingIndicator {
     private func display(_ badge: Badge?) {
         guard let badge,
               let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main else {
+            clickPanels.forEach { $0.orderOut(nil) }
             panel?.orderOut(nil)
             previous = nil
             return
@@ -273,7 +400,9 @@ final class MeetingIndicator {
         let left = screen.auxiliaryTopLeftArea
         let right = screen.auxiliaryTopRightArea
         let gap = max(0, (right?.minX ?? screen.frame.midX) - (left?.maxX ?? screen.frame.midX))
-        let height = screen.safeAreaInsets.top > 0 ? screen.safeAreaInsets.top : NSStatusBar.system.thickness
+        let band = screen.safeAreaInsets.top > 0 ? screen.safeAreaInsets.top : NSStatusBar.system.thickness
+        // Leave room for the stroke and its contrast edge below the physical cutout.
+        let height = band + (gap > 0 ? 3 : 0)
         let wing: CGFloat = 46
         let rightWidth = badge.devices.sharing ? wing + 30 : wing
         let size = CGSize(width: wing + gap + rightWidth, height: height)
@@ -290,14 +419,13 @@ final class MeetingIndicator {
             self.panel = p
             return p
         }()
-        let band = screen.safeAreaInsets.top > 0 ? screen.safeAreaInsets.top : NSStatusBar.system.thickness
         let frame = CGRect(x: (left?.maxX ?? screen.frame.midX) - wing,
-                           y: screen.frame.maxY - (height + band) / 2, width: size.width, height: height)
+                           y: screen.frame.maxY - height, width: size.width, height: height)
         let resized = panel.frame.size != size
         if panel.frame != frame { panel.setFrame(frame, display: false) }
         if badge != previous || resized {
             let content = AnyView(MeetingBeads(devices: badge.devices, service: badge.service,
-                                                wing: wing, gap: gap)
+                                                wing: wing, gap: gap, band: band)
                 .frame(width: size.width, height: size.height)
                 .animation(.easeInOut(duration: 0.20), value: badge.devices))
             if let hosting {
@@ -311,6 +439,47 @@ final class MeetingIndicator {
             previous = badge
         }
         if !panel.isVisible { panel.orderFrontRegardless() }
+        if badge.service == "Zoom", clickEnabled {
+            // Separate hit windows leave the notch and the line over other apps click-through.
+            let y = frame.maxY - band * 0.56 - 12
+            let hitRects = [
+                CGRect(x: frame.minX + wing - 38, y: y, width: 34, height: 24),
+                CGRect(x: frame.minX + wing + gap + 4, y: y, width: badge.devices.sharing ? 64 : 34, height: 24)
+            ]
+            for (i, rect) in hitRects.enumerated() {
+                if clickPanels.count == i {
+                    let hit = MenuBandPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                                            backing: .buffered, defer: false)
+                    hit.title = "Открыть окно встречи Zoom"
+                    hit.isOpaque = false
+                    hit.backgroundColor = NSColor.black.withAlphaComponent(0.01)
+                    hit.hasShadow = false
+                    hit.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
+                    hit.collectionBehavior = panel.collectionBehavior
+                    let button = MeetingClickButton(title: "", target: self, action: #selector(openMeeting))
+                    button.isBordered = false
+                    button.isTransparent = true
+                    button.setAccessibilityLabel(hit.title)
+                    button.toolTip = hit.title
+                    hit.contentView = button
+                    clickPanels.append(hit)
+                }
+                let hit = clickPanels[i]
+                if hit.frame != rect { hit.setFrame(rect, display: false) }
+                if !hit.isVisible { hit.orderFrontRegardless() }
+            }
+        } else {
+            clickPanels.forEach { $0.orderOut(nil) }
+        }
+    }
+
+    @objc private func openMeeting() {
+        guard clickEnabled, !opening else { return }
+        opening = true
+        Task {
+            await Task.detached(priority: .userInitiated) { ZoomMeetingWindow.show() }.value
+            opening = false
+        }
     }
 
 }
@@ -318,17 +487,17 @@ final class MeetingIndicator {
 private struct MeetingBeads: View {
     let devices: CallDevices
     let service: String
-    let wing, gap: CGFloat
-    private let amber = Color(red: 1, green: 0.65, blue: 0.32)
-    private let green = Color(red: 0.37, green: 0.89, blue: 0.63)
+    let wing, gap, band: CGFloat
+    private let amber = Color(.sRGB, red: 1, green: 146 / 255, blue: 48 / 255)
+    private let green = Color(.sRGB, red: 49 / 255, green: 209 / 255, blue: 88 / 255)
     private let purple = Color(red: 0.77, green: 0.60, blue: 1)
     private let quiet = Color(white: 0.46)
     private var camOn: Bool { devices.camera == [true] }
     private var micOn: Bool { devices.mic == [true] }
 
     var body: some View {
-        GeometryReader { geo in
-            let h = geo.size.height
+        GeometryReader { _ in
+            let h = band
             let beadH = min(21, h - 4)
             let mid = h * 0.56
             let micX = wing - 21
@@ -342,35 +511,63 @@ private struct MeetingBeads: View {
                     let tint = GraphicsContext.Shading.linearGradient(
                         Gradient(stops: [
                             .init(color: a.opacity(0), location: 0), .init(color: a, location: 0.09),
-                            .init(color: a, location: 0.40), .init(color: b, location: 0.60),
+                            .init(color: a, location: (wing + 0.08 * gap) / size.width),
+                            .init(color: b, location: (wing + 0.92 * gap) / size.width),
                             .init(color: b, location: camX / size.width),
                             .init(color: devices.sharing ? purple : b, location: 0.97),
                             .init(color: (devices.sharing ? purple : b).opacity(0), location: 1)
                         ]), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
-                    func trace(_ active: Bool, _ draw: (inout Path) -> Void) {
+                    func trace(_ active: Bool, bottomEdge: Bool = false, _ draw: (inout Path) -> Void) {
                         var path = Path()
                         draw(&path)
-                        ctx.stroke(path, with: tint, style: StrokeStyle(lineWidth: 1.2, lineCap: .round,
-                                                                         dash: active ? [] : [0.7, 3]))
+                        var stroke = StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: active ? [] : [0.7, 3])
+                        if bottomEdge && gap > 0 {
+                            var edge = ctx
+                            edge.clip(to: Path(CGRect(x: 0, y: band, width: size.width, height: size.height - band)))
+                            stroke.lineWidth = 2.4
+                            edge.stroke(path, with: .color(.black.opacity(0.64)), style: stroke)
+                            stroke.lineWidth = 1.2
+                        }
+                        ctx.stroke(path, with: tint, style: stroke)
                     }
-                    let bottom = h - 0.7
+                    let bottom = gap > 0 ? band + 1.5 : band - 0.7
                     let r = min(7, gap / 2)
                     let right = wing + gap
+                    let feather = micOn != camOn ? gap * 0.36 : 0
+                    let middle = wing + gap / 2
                     for left in [true, false] {
                         func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
                             CGPoint(x: left ? x : right + wing - x, y: y)
                         }
-                        trace(left ? micOn : camOn) { p in
+                        trace(left ? micOn : camOn, bottomEdge: true) { p in
                             p.move(to: point(0, 2))
                             p.addLine(to: point(wing - 9, 2))
                             p.addQuadCurve(to: point(wing - 1, 11), control: point(wing - 1, 2))
                             p.addLine(to: point(wing - 1, bottom - 8))
                             p.addQuadCurve(to: point(wing + r, bottom), control: point(wing - 1, bottom))
-                            p.addLine(to: point(wing + gap / 2, bottom))
+                            p.addLine(to: point(wing + gap / 2 - feather, bottom))
                         }
                         trace(left ? micOn : camOn) { p in
                             p.move(to: point(micX - 8, 2))
                             p.addQuadCurve(to: point(micX, mid - beadH / 2 + 1), control: point(micX, 2))
+                        }
+                    }
+                    if feather > 0 {
+                        // Grow each dash from the muted side until the round caps meet.
+                        // Draw the transition as one path so the joins stay even on light windows.
+                        let count = max(1, Int((2 * feather / 3.7).rounded()))
+                        let pitch = 2 * feather / CGFloat(count)
+                        let direction: CGFloat = micOn ? -1 : 1
+                        let start = middle - direction * feather
+                        trace(true, bottomEdge: true) { p in
+                            for index in 0..<count {
+                                let t = CGFloat(index) / CGFloat(max(1, count - 1))
+                                let smooth = t * t * (3 - 2 * t)
+                                let length = min(pitch, 0.7 + (pitch - 0.7) * smooth)
+                                let x = start + direction * pitch * CGFloat(index)
+                                p.move(to: CGPoint(x: x, y: bottom))
+                                p.addLine(to: CGPoint(x: x + direction * length, y: bottom))
+                            }
                         }
                     }
                     if devices.sharing {
@@ -398,7 +595,7 @@ private struct MeetingBeads: View {
                     .background(camOn && !joined ? green : .clear, in: Capsule()).position(x: camX, y: mid)
                 if devices.sharing {
                     Image(systemName: "display").font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.black).frame(width: 26, height: beadH)
+                        .foregroundStyle(.white).frame(width: 26, height: beadH)
                         .background(joined ? .clear : purple, in: Capsule()).position(x: shareX, y: mid)
                         .accessibilityLabel(service + ", вы показываете экран")
                 }
@@ -413,7 +610,7 @@ private struct MeetingBeads: View {
             : (state == true ? "Камера включена" : "Камера выключена")
         return Image(systemName: symbol + (state == false ? ".slash.fill" : ".fill"))
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(state == true ? Color.black : Color.gray)
+            .foregroundStyle(state == true ? Color.white : Color.gray)
             .overlay(alignment: .topTrailing) {
                 if state == nil {
                     Text("?").font(.system(size: 9, weight: .bold)).background(.black).offset(x: 4, y: -3)

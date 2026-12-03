@@ -52,6 +52,11 @@ func checkZoomTiles(_ check: (String, Bool) -> Void) {
     stopped.camera = [true]
     check("возврат камеры принимается сразу", continuity.update(("Zoom", stopped), now: 16)?.1.camera == [true])
     check("после выхода виджет скрывается", continuity.update(nil, now: 21) == nil)
+    var mini = CallDevices()
+    mini.read("Show full meeting window", zoom: true)
+    check("мини-окно Zoom сохраняет индикатор", mini.miniWindow)
+    check("команда разворачивания Zoom на русском", ZoomMeetingWindow.isExpandCommand("Выйти из минимального представления"))
+    check("кнопки устройств не разворачивают Zoom", !ZoomMeetingWindow.isExpandCommand("Start video"))
     let parsed = MeetingAX.tileName(role: "Video render", labels: ["Example Person, Computer audio unmuted, Video on"])
     check("из плитки Zoom читается только имя", parsed == "Example Person")
     check("строка списка участников не считается плиткой",

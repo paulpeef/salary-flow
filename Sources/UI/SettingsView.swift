@@ -18,7 +18,7 @@ enum SettingsSection: Int, CaseIterable, Identifiable, Hashable {
         case .timer: return "Таймер"
         case .snippets: return "Под рукой"
         case .browser: return "Браузер"
-        case .meetings: return "Запись встреч"
+        case .meetings: return "Звонки"
         case .app: return "Приложение"
         }
     }

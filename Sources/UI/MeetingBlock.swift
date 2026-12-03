@@ -16,6 +16,7 @@ struct MeetingBlock: View {
 }
 
 struct MeetingSettings: View {
+    @AppStorage(MeetingIndicator.clickPreference) private var openZoomOnClick = true
     @AppStorage(MeetingIndicator.preference) private var showDevices = true
     @ObservedObject private var recorder = MeetingRecorder.shared
 
@@ -26,6 +27,8 @@ struct MeetingSettings: View {
                 if showDevices {
                     Text("Zoom и Google Meet. Янтарный фон слева означает, что включён микрофон. Зелёный справа загорается при включённой камере. При показе экрана рядом с камерой появляется фиолетовый значок дисплея. Перечёркнутый значок означает, что устройство выключено.")
                         .font(.caption).foregroundStyle(.secondary)
+                    Toggle("Выводить окно Zoom на передний план по клику на индикатор", isOn: $openZoomOnClick)
+                        .onChange(of: openZoomOnClick) { _, _ in MeetingIndicator.shared.refreshClickTargets() }
                     if !AXIsProcessTrusted() {
                         Button("Разрешить универсальный доступ") { _ = MeetingAX.permission() }
                     }
