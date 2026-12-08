@@ -353,13 +353,7 @@ private struct MeetingRecordingButton: View {
         let title = recorder.busy ? "Запись встречи обрабатывается" :
             (recorder.recording ? "Остановить запись встречи" : "Записать встречу")
         Button(action: recorder.toggle) {
-            Image(systemName: recorder.busy ? "hourglass" :
-                    (recorder.recording ? "stop.circle.fill" : "record.circle"))
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(recorder.busy ? Color.gray : .red)
-                .frame(width: 26, height: 20)
-                .background(.black.opacity(0.78), in: Capsule())
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Color.clear
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -432,9 +426,8 @@ final class MeetingIndicator {
         let band = screen.safeAreaInsets.top > 0 ? screen.safeAreaInsets.top : NSStatusBar.system.thickness
         // Leave room for the stroke and its contrast edge below the physical cutout.
         let height = band + (gap > 0 ? 3 : 0)
-        let wing: CGFloat = 46
-        let rightWidth = badge.devices.sharing ? wing + 30 : wing
-        let size = CGSize(width: wing + gap + rightWidth, height: height)
+        let wing: CGFloat = 76
+        let size = CGSize(width: 2 * wing + gap, height: height)
         let panel = self.panel ?? {
             let p = MenuBandPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
@@ -453,7 +446,7 @@ final class MeetingIndicator {
         let resized = panel.frame.size != size
         if panel.frame != frame { panel.setFrame(frame, display: false) }
         if badge != previous || resized {
-            let content = AnyView(MeetingBeads(devices: badge.devices, service: badge.service,
+            let content = AnyView(LiveMeetingBeads(recorder: .shared, devices: badge.devices, service: badge.service,
                                                 wing: wing, gap: gap, band: band)
                 .frame(width: size.width, height: size.height)
                 .animation(.easeInOut(duration: 0.20), value: badge.devices))
@@ -469,7 +462,7 @@ final class MeetingIndicator {
         }
         if !panel.isVisible { panel.orderFrontRegardless() }
         if MeetingRecorder.shared.enabled {
-            let rect = CGRect(x: frame.minX - 24, y: frame.maxY - band * 0.56 - 12,
+            let rect = CGRect(x: frame.minX + wing - 51 - 15, y: frame.maxY - band * 0.56 - 12,
                               width: 30, height: 24)
             showRecordingButton(in: rect, beside: panel)
         } else {
@@ -479,8 +472,8 @@ final class MeetingIndicator {
             // Separate hit windows leave the notch and the line over other apps click-through.
             let y = frame.maxY - band * 0.56 - 12
             let hitRects = [
-                CGRect(x: frame.minX + wing - 38, y: y, width: 34, height: 24),
-                CGRect(x: frame.minX + wing + gap + 4, y: y, width: badge.devices.sharing ? 64 : 34, height: 24)
+                CGRect(x: frame.minX + wing - 36, y: y, width: 30, height: 24),
+                CGRect(x: frame.minX + wing + gap + 4, y: y, width: 64, height: 24)
             ]
             for (i, rect) in hitRects.enumerated() {
                 if clickPanels.count == i {
@@ -524,7 +517,8 @@ final class MeetingIndicator {
                                     backing: .buffered, defer: false)
             hit.title = "Запись встречи"
             hit.isOpaque = false
-            hit.backgroundColor = .clear
+            // Keep the transparent hit window in WindowServer hit testing.
+            hit.backgroundColor = NSColor.black.withAlphaComponent(0.01)
             hit.hasShadow = false
             hit.level = NSWindow.Level(rawValue: indicator.level.rawValue + 1)
             hit.collectionBehavior = indicator.collectionBehavior
@@ -540,10 +534,25 @@ final class MeetingIndicator {
 
 }
 
-private struct MeetingBeads: View {
+private struct LiveMeetingBeads: View {
+    @ObservedObject var recorder: MeetingRecorder
     let devices: CallDevices
     let service: String
     let wing, gap, band: CGFloat
+
+    var body: some View {
+        MeetingBeads(devices: devices, service: service, wing: wing, gap: gap, band: band,
+                     showsRecord: recorder.enabled, recording: recorder.recording, busy: recorder.busy)
+            .animation(.easeInOut(duration: 0.20), value: recorder.recording)
+    }
+}
+
+struct MeetingBeads: View {
+    let devices: CallDevices
+    let service: String
+    let wing, gap, band: CGFloat
+    let showsRecord, recording, busy: Bool
+    private let red = Color(red: 0.95, green: 0.23, blue: 0.26)
     private let amber = Color(.sRGB, red: 1, green: 146 / 255, blue: 48 / 255)
     private let green = Color(.sRGB, red: 49 / 255, green: 209 / 255, blue: 88 / 255)
     private let purple = Color(red: 0.77, green: 0.60, blue: 1)
@@ -558,20 +567,26 @@ private struct MeetingBeads: View {
             let mid = h * 0.56
             let micX = wing - 21
             let camX = wing + gap + 21
+            let recordX = micX - 30
             let shareX = camX + 30
             let joined = camOn && devices.sharing
+            let leftJoined = showsRecord && recording && micOn
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, size in
                     let a = micOn ? amber : quiet
                     let b = camOn ? green : quiet
+                    let leftColor = showsRecord ? (recording ? red : quiet) : a
+                    let shareColor = devices.sharing ? purple : quiet
                     let tint = GraphicsContext.Shading.linearGradient(
                         Gradient(stops: [
-                            .init(color: a.opacity(0), location: 0), .init(color: a, location: 0.09),
+                            .init(color: leftColor.opacity(0), location: 0),
+                            .init(color: leftColor, location: recordX / size.width),
+                            .init(color: a, location: micX / size.width),
                             .init(color: a, location: (wing + 0.08 * gap) / size.width),
                             .init(color: b, location: (wing + 0.92 * gap) / size.width),
                             .init(color: b, location: camX / size.width),
-                            .init(color: devices.sharing ? purple : b, location: 0.97),
-                            .init(color: (devices.sharing ? purple : b).opacity(0), location: 1)
+                            .init(color: shareColor, location: shareX / size.width),
+                            .init(color: shareColor.opacity(0), location: 1)
                         ]), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
                     var rimInk = Path()
                     var rimShadow = Path()
@@ -601,7 +616,7 @@ private struct MeetingBeads: View {
                             CGPoint(x: left ? x : right + wing - x, y: y)
                         }
                         trace(left ? micOn : camOn, bottomEdge: true) { p in
-                            p.move(to: point(0, 2))
+                            p.move(to: point(30, 2))
                             p.addLine(to: point(wing - 9, 2))
                             p.addQuadCurve(to: point(wing - 1, 11), control: point(wing - 1, 2))
                             p.addLine(to: point(wing - 1, bottom - 8))
@@ -637,19 +652,32 @@ private struct MeetingBeads: View {
                         edge.fill(rimShadow, with: .color(.black.opacity(0.64)))
                     }
                     ctx.fill(rimInk, with: tint)
-                    if devices.sharing {
-                        trace(true) { p in
-                            p.move(to: CGPoint(x: right + wing, y: 2))
-                            p.addLine(to: CGPoint(x: size.width, y: 2))
-                        }
-                        trace(true) { p in
-                            p.move(to: CGPoint(x: shareX + 8, y: 2))
-                            p.addQuadCurve(to: CGPoint(x: shareX, y: mid - beadH / 2 + 1),
-                                           control: CGPoint(x: shareX, y: 2))
+                    func outerBranch(center: CGFloat, side: CGFloat, active: Bool) {
+                        trace(active) { p in
+                            p.move(to: CGPoint(x: center - side * 5, y: 2))
+                            p.addLine(to: CGPoint(x: center + side * 25, y: 2))
+                            p.move(to: CGPoint(x: center + side * 8, y: 2))
+                            p.addQuadCurve(to: CGPoint(x: center, y: mid - beadH / 2 + 1),
+                                           control: CGPoint(x: center, y: 2))
                         }
                     }
+                    if showsRecord { outerBranch(center: recordX, side: -1, active: recording) }
+                    outerBranch(center: shareX, side: 1, active: devices.sharing)
                 }
                 .accessibilityHidden(true)
+                if leftJoined {
+                    JoinedBeads().fill(LinearGradient(colors: [red, amber], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 56, height: beadH).position(x: (recordX + micX) / 2, y: mid)
+                }
+                if showsRecord {
+                    Image(systemName: busy ? "hourglass" : (recording ? "stop.fill" : "record.circle"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(recording ? Color.white : Color.gray)
+                        .frame(width: 26, height: beadH)
+                        .background(recording && !leftJoined ? red : .clear, in: Capsule())
+                        .position(x: recordX, y: mid)
+                        .accessibilityHidden(true)
+                }
                 if joined {
                     JoinedBeads().fill(LinearGradient(colors: [green, Color(red: 0.52, green: 0.83, blue: 0.84),
                                                                Color(red: 0.63, green: 0.71, blue: 0.96), purple],
@@ -657,15 +685,15 @@ private struct MeetingBeads: View {
                         .frame(width: 56, height: beadH).position(x: (camX + shareX) / 2, y: mid)
                 }
                 device("mic", values: devices.mic).frame(width: 26, height: beadH)
-                    .background(micOn ? amber : .clear, in: Capsule()).position(x: micX, y: mid)
+                    .background(micOn && !leftJoined ? amber : .clear, in: Capsule()).position(x: micX, y: mid)
                 device("video", values: devices.camera).frame(width: 26, height: beadH)
                     .background(camOn && !joined ? green : .clear, in: Capsule()).position(x: camX, y: mid)
-                if devices.sharing {
-                    Image(systemName: "display").font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white).frame(width: 26, height: beadH)
-                        .background(joined ? .clear : purple, in: Capsule()).position(x: shareX, y: mid)
-                        .accessibilityLabel(service + ", вы показываете экран")
-                }
+                Image(systemName: "display").font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(devices.sharing ? Color.white : Color.gray)
+                    .frame(width: 26, height: beadH)
+                    .background(devices.sharing && !joined ? purple : .clear, in: Capsule())
+                    .position(x: shareX, y: mid)
+                    .accessibilityLabel(service + (devices.sharing ? ", вы показываете экран" : ", показ экрана выключен"))
             }
         }
     }

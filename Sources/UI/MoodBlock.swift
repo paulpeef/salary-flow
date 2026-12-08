@@ -115,7 +115,7 @@ struct MoodBlock: View {
                     Capsule().strokeBorder(kind.tint.opacity(0.75), lineWidth: 1)
                 }
             }
-            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .foregroundStyle(.primary)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

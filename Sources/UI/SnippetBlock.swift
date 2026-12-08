@@ -80,7 +80,7 @@ struct SnippetBlock: View {
                     Capsule().strokeBorder(Color.green.opacity(0.75), lineWidth: 1)
                 }
             }
-            .foregroundStyle(copied ? Color.primary : Color.secondary)
+            .foregroundStyle(.primary)
             // Пустая заготовка приглушена, но остаётся на месте: убрать её
             // из панели значило бы молча потерять то, что человек завёл сам.
             .opacity(ready ? 1 : 0.5)

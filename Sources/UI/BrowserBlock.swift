@@ -77,7 +77,7 @@ struct BrowserBlock: View {
                     Capsule().strokeBorder(Color.accentColor.opacity(0.75), lineWidth: 1)
                 }
             }
-            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .foregroundStyle(.primary)
             // Ждём ответа системы: плашка приглушена, но не исчезает и размера
             // не меняет — иначе панель дёрнулась бы на время системного вопроса.
             .opacity(pending ? 0.45 : 1)

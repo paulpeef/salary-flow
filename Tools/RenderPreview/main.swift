@@ -276,6 +276,25 @@ MainActor.assumeIsolated {
     everything.overrideNow(moment(2026, 8, 12, 14, 37))
     render(PanelView(model: everything).frame(width: 340), to: "\(outDir)/panel-everything.png")
 
+    for scheme in [ColorScheme.light, .dark] {
+        render(PanelView(model: everything)
+                .background(scheme == .light ? Color.white : Color(white: 0.13))
+                .environment(\.colorScheme, scheme),
+               to: "\(outDir)/panel-actions-\(scheme == .light ? "light" : "dark").png")
+    }
+
+    let indicatorStates = [(false, false, false, false), (true, false, false, true),
+                           (false, true, true, false), (true, true, true, true)]
+    render(VStack(spacing: 8) {
+        ForEach(indicatorStates.indices, id: \.self) { index in
+            let (recording, mic, camera, sharing) = indicatorStates[index]
+            MeetingBeads(devices: CallDevices(mic: [mic], camera: [camera], sharing: sharing),
+                         service: "Zoom", wing: 76, gap: 180, band: 32,
+                         showsRecord: true, recording: recording, busy: false)
+                .frame(width: 332, height: 35)
+        }
+    }.padding(8).background(Color.black), to: "\(outDir)/call-indicators.png")
+
     // Значок строки меню. Саму строку оффскрин не воспроизвести, а вот метку
     // с каплей и цифрами — можно, и это единственный способ увидеть свою
     // картинку рядом с текстом до установки: подогнана ли высота, не вылезает

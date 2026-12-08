@@ -183,7 +183,7 @@ struct TimerBlock: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .background(Color.primary.opacity(0.06), in: Capsule())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

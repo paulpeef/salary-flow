@@ -19,7 +19,7 @@ struct MeetingSettings: View {
             Section("Во время звонка") {
                 Toggle("Показывать состояние звонка у чёлки", isOn: $showDevices)
                 if showDevices {
-                    Text("Zoom и Google Meet. Янтарный фон слева означает, что включён микрофон. Зелёный справа загорается при включённой камере. При показе экрана рядом с камерой появляется фиолетовый значок дисплея. Перечёркнутый значок означает, что устройство выключено.")
+                    Text("Zoom и Google Meet. Янтарный фон слева означает, что включён микрофон. Зелёный справа загорается при включённой камере. Значок дисплея рядом с камерой серый в ожидании и фиолетовый во время показа экрана. Перечёркнутый значок означает, что устройство выключено.")
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle("Выводить окно Zoom на передний план по клику на индикатор", isOn: $openZoomOnClick)
                         .onChange(of: openZoomOnClick) { _, _ in MeetingIndicator.shared.refreshClickTargets() }
@@ -38,7 +38,7 @@ struct MeetingSettings: View {
                 if recorder.enabled {
                     Toggle("Показывать в панели", isOn: $recorder.showInPanel)
                     if showDevices {
-                        Text("Во время звонка кнопка слева от микрофона у чёлки запускает и останавливает запись встречи.")
+                        Text("Серая кнопка слева от микрофона запускает запись. Во время записи она красная. Нажмите ещё раз, чтобы остановить.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -166,7 +166,7 @@ private struct MeetingControls: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 4)
             .background(active ? Color.red.opacity(0.15) : Color.primary.opacity(0.06), in: Capsule())
-            .foregroundStyle(active ? Color.primary : Color.secondary)
+            .foregroundStyle(.primary)
         }
         .buttonStyle(.plain)
     }
