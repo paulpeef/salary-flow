@@ -2481,6 +2481,18 @@ do {
           SnippetRules.captureNote(.empty).contains("нечего"))
 }
 
+do {
+    check("прежние настройки сохраняют исходный порядок блоков",
+          decodeSettings("{}")?.panelOrder == [.timer, .snippets, .mood, .browser, .meetings])
+    let imported = decodeSettings(#"{"panelOrder":["meetings","future","meetings","snippets"]}"#)
+    check("импорт сохраняет порядок известных блоков и добавляет пропущенные",
+          imported?.panelOrder == [.meetings, .snippets, .timer, .mood, .browser])
+    if let imported, let data = try? JSONEncoder().encode(imported) {
+        check("порядок сохраняется после перезапуска",
+              (try? JSONDecoder().decode(AppSettings.self, from: data))?.panelOrder == imported.panelOrder)
+    }
+}
+
 // MARK: - Итог
 
 let meetingBoard = NSPasteboard.withUniqueName()

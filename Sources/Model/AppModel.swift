@@ -151,7 +151,7 @@ final class AppModel: ObservableObject {
                         officialWorkdays: holidays.officialWorkdays)
         snapshot = engine.snapshot()
 
-        NotificationCenter.default.addObserver(
+        NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Log.info("пробуждение из сна — пересчёт")
@@ -814,7 +814,7 @@ final class AppModel: ObservableObject {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd-HHmm"
         let url = SettingsStore.fileURL.deletingLastPathComponent()
-            .appendingPathComponent("salaryflow-before-import-\(f.string(from: date)).json")
+            .appendingPathComponent("salaryflow-before-import-\(f.string(from: date))-\(UUID().uuidString).json")
         do {
             try backupData(at: date).write(to: url, options: .atomic)
             return .written(url)

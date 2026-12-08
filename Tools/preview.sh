@@ -20,7 +20,7 @@ swiftc -O -F .build/sparkle -framework Sparkle -Xlinker -rpath -Xlinker "$PWD/.b
   Sources/Model/FocusTimer.swift Sources/Model/Snippets.swift \
   Sources/Model/AppModel.swift \
   Sources/Model/MeetingTranscript.swift Sources/Model/MeetingVoiceMatching.swift Sources/Support/MeetingReference.swift Sources/Support/MeetingGoogle.swift Sources/UI/MeetingBlock.swift Sources/UI/MeetingExtraSettings.swift \
-  Sources/Support/MeetingAccessibility.swift Sources/Support/MeetingChat.swift Sources/Support/MeetingProcessing.swift \
+  Sources/Support/MeetingIndicator.swift Sources/Support/MeetingAccessibility.swift Sources/Support/MeetingChat.swift Sources/Support/MeetingProcessing.swift \
   Sources/Support/MeetingZoomBanner.swift Sources/Support/MeetingRecorder.swift Sources/Support/MeetingDelivery.swift \
   Sources/UI/PanelView.swift \
   Sources/UI/SettingsView.swift \

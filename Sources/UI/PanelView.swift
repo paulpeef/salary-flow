@@ -30,28 +30,20 @@ struct PanelView: View {
             compact(model.settings.menuBarTotal == .day ? month(s) : today(s))
             Divider()
             statsBlock(s)
-            // Выше опроса: таймер — это действие, ради которого панель и
-            // открыли, а опрос — вопрос вдогонку. На созвоне открывают именно
-            // ради него, и искать его под облаком плашек человек не должен.
-            if model.settings.timerEnabled {
-                TimerBlock(model: model)
+            ForEach(model.settings.panelOrder, id: \.self) { block in
+                switch block {
+                case .timer:
+                    if model.settings.timerEnabled { TimerBlock(model: model) }
+                case .snippets:
+                    if model.settings.snippetsEnabled { SnippetBlock(model: model) }
+                case .mood:
+                    if model.settings.moodEnabled { MoodBlock(model: model, log: model.mood) }
+                case .browser:
+                    if model.settings.browserPickerEnabled { BrowserBlock(model: model, browsers: model.browsers) }
+                case .meetings:
+                    MeetingBlock()
+                }
             }
-            // Под таймером и по той же причине: это действие, а не вопрос.
-            // Ниже таймера, потому что таймер привязан ко времени — его
-            // запускают в начале звонка, а ссылку копируют когда придётся.
-            if model.settings.snippetsEnabled {
-                SnippetBlock(model: model)
-            }
-            if model.settings.moodEnabled {
-                MoodBlock(model: model, log: model.mood)
-            }
-            // Последним: это не то, зачем панель открывают, — но панель
-            // открывают чаще, чем системные настройки, и переключение
-            // рабочего браузера на личный стоит одного нажатия.
-            if model.settings.browserPickerEnabled {
-                BrowserBlock(model: model, browsers: model.browsers)
-            }
-            MeetingBlock()
             Divider()
             buttons
         }
@@ -307,6 +299,7 @@ struct PanelView: View {
                 } label: {
                     Image(systemName: "chart.xyaxis.line")
                 }
+                .accessibilityLabel("Статистика настроения")
                 .help("Статистика настроения")
             }
 
@@ -325,6 +318,7 @@ struct PanelView: View {
             } label: {
                 Image(systemName: model.amountsHidden ? "eye.slash" : "eye")
             }
+            .accessibilityLabel(eyeHint)
             .help(eyeHint)
             // Скрытие — это режим, а не действие: одной сменой глифа его
             // не заметить. Оранжевый — тот же, которым подсвечена причина
@@ -336,6 +330,7 @@ struct PanelView: View {
             } label: {
                 Image(systemName: "power")
             }
+            .accessibilityLabel("Выйти")
             .help("Выйти")
             // Отступ от кнопки-глаза: промах во время видеозвонка не должен
             // выключать приложение.

@@ -10,6 +10,7 @@ struct MeetingExtraSettings: View {
     @State private var measuring = false
     @StateObject private var meet = MeetImportModel()
     @State private var meetCode = ""
+    @State private var profileToDelete: String?
 
     var body: some View {
         Section("Знакомые голоса Zoom") {
@@ -30,9 +31,20 @@ struct MeetingExtraSettings: View {
                 }
             }
             ForEach(recorder.savedVoices.keys.sorted(), id: \.self) { name in
-                HStack { Text(name); Spacer(); Button("Удалить профиль") { recorder.removeProfile(name) } }
+                HStack {
+                    Text(name)
+                    Spacer()
+                    Button("Удалить профиль") { profileToDelete = name }
+                }
             }
             if !recorder.toolsStatus.isEmpty { Text(recorder.toolsStatus).font(.caption) }
+        }
+        .alert("Удалить голосовой профиль «\(profileToDelete ?? "")»?",
+               isPresented: Binding(get: { profileToDelete != nil },
+                                    set: { if !$0 { profileToDelete = nil } }),
+               presenting: profileToDelete) { name in
+            Button("Удалить", role: .destructive) { recorder.removeProfile(name) }
+            Button("Отмена", role: .cancel) {}
         }
         Section("Проверка имён Zoom") {
             Text("Выбери папку расшифровки Salary Flow и отдельные аудиофайлы всех собеседников из записи Zoom. Свою дорожку пропусти.")

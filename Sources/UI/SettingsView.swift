@@ -3,12 +3,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SettingsSection: Int, CaseIterable, Identifiable, Hashable {
-    case money, schedule, specialDays, counter, privacy, mood, timer, snippets, browser, app, meetings
+    case money, schedule, specialDays, counter, privacy, mood, timer, snippets, browser, app, meetings, panel
 
     var id: Int { rawValue }
 
     var title: String {
         switch self {
+        case .panel: return "Блоки панели"
         case .money: return "Деньги"
         case .schedule: return "График"
         case .specialDays: return "Особые дни"
@@ -25,6 +26,7 @@ enum SettingsSection: Int, CaseIterable, Identifiable, Hashable {
 
     var symbol: String {
         switch self {
+        case .panel: return "rectangle.3.group"
         case .money: return "banknote"
         case .schedule: return "calendar"
         case .specialDays: return "beach.umbrella"
@@ -68,7 +70,7 @@ enum SettingsGroup: Int, CaseIterable, Identifiable {
     var sections: [SettingsSection] {
         switch self {
         case .calculation: return [.money, .schedule, .specialDays]
-        case .display: return [.counter, .privacy]
+        case .display: return [.counter, .panel, .privacy]
         case .rest: return [.mood, .timer, .meetings, .snippets, .browser, .app]
         }
     }
@@ -128,6 +130,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var detail: some View {
         switch section {
+        case .panel: PanelBlocksTab(model: model)
         case .money: MoneyTab(model: model)
         case .schedule: ScheduleTab(model: model)
         case .specialDays: SpecialDaysTab(model: model)
@@ -141,6 +144,90 @@ struct SettingsView: View {
             MeetingSettings()
         case .app: AppTab(model: model)
         }
+    }
+}
+
+private extension PanelBlock {
+    var section: SettingsSection {
+        switch self {
+        case .timer: .timer
+        case .snippets: .snippets
+        case .mood: .mood
+        case .browser: .browser
+        case .meetings: .meetings
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .meetings: "Запись встреч"
+        case .browser: "Браузер по умолчанию"
+        default: section.title
+        }
+    }
+}
+
+private struct PanelBlocksTab: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject private var recorder = MeetingRecorder.shared
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(model.settings.panelOrder, id: \.self) { block in
+                    HStack {
+                        Toggle(block.title, isOn: active(block))
+                            .toggleStyle(.checkbox)
+                            .disabled(block == .meetings && !recorder.enabled)
+                        Spacer()
+                        moveButton(block, offset: -1)
+                        moveButton(block, offset: 1)
+                        Button {
+                            model.settingsSection = block.section
+                        } label: {
+                            Image(systemName: "chevron.right")
+                        }
+                        .help("Открыть настройки: " + block.title)
+                        .accessibilityLabel("Настройки: " + block.title)
+                    }
+                }
+            } header: {
+                Text("Блоки панели")
+            } footer: {
+                Text("Стрелки меняют порядок сверху вниз. Отключение таймера завершает отсчёт и отключает его сочетания клавиш. Отключение настроения приостанавливает напоминания.")
+            }
+            if !recorder.enabled {
+                Text("Чтобы показать блок записи встреч, включите запись в разделе «Звонки».")
+                    .font(.caption)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func active(_ block: PanelBlock) -> Binding<Bool> {
+        switch block {
+        case .timer: $model.settings.timerEnabled
+        case .snippets: $model.settings.snippetsEnabled
+        case .mood: $model.settings.moodEnabled
+        case .browser: $model.settings.browserPickerEnabled
+        case .meetings: Binding(get: { recorder.enabled && recorder.showInPanel },
+                                set: { recorder.showInPanel = $0 })
+        }
+    }
+
+    private func moveButton(_ block: PanelBlock, offset: Int) -> some View {
+        let order = model.settings.panelOrder
+        let hint = (offset < 0 ? "Поднять: " : "Опустить: ") + block.title
+        return Button {
+            guard let index = model.settings.panelOrder.firstIndex(of: block),
+                  model.settings.panelOrder.indices.contains(index + offset) else { return }
+            model.settings.panelOrder.swapAt(index, index + offset)
+        } label: {
+            Image(systemName: offset < 0 ? "chevron.up" : "chevron.down")
+        }
+        .disabled(block == (offset < 0 ? order.first : order.last))
+        .help(hint)
+        .accessibilityLabel(hint)
     }
 }
 

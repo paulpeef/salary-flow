@@ -266,6 +266,7 @@ MainActor.assumeIsolated {
     // Самая длинная панель, какая вообще бывает: включено всё сразу. По ней
     // видно, во что превращается счётчик у того, кто включил каждый блок.
     let everything = makeModel {
+        $0.panelOrder = [.snippets, .meetings, .timer, .mood, .browser]
         $0.timerEnabled = true
         $0.snippetsEnabled = true
         $0.snippets = demoSnippets
@@ -333,10 +334,10 @@ MainActor.assumeIsolated {
                      to: DayStamp(year: 2026, month: 11, day: 4), kind: .holiday, note: "День народного единства")
         ]
     }
-    let settingsSize = CGSize(width: 700, height: 500)
+    let settingsSize = CGSize(width: 700, height: 520)
     let sections: [(SettingsSection, String)] = [
         (.money, "money"), (.schedule, "schedule"), (.specialDays, "days"),
-        (.counter, "counter"), (.privacy, "privacy"), (.mood, "mood"),
+        (.panel, "panel"), (.counter, "counter"), (.privacy, "privacy"), (.mood, "mood"),
         (.timer, "timer"), (.snippets, "snippets"), (.browser, "browser"), (.app, "app")
     ]
     for (section, name) in sections {

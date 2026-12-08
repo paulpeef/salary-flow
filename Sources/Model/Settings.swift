@@ -258,11 +258,22 @@ enum IdleDisplay: String, Codable {
 
 // MARK: - Настройки
 
+enum PanelBlock: String, CaseIterable, Codable {
+    case timer, snippets, mood, browser, meetings
+
+    static func restoredOrder(_ stored: [String]) -> [Self] {
+        var seen = Set<Self>()
+        return (stored.compactMap(Self.init(rawValue:)) + allCases).filter { seen.insert($0).inserted }
+    }
+}
+
 struct AppSettings: Codable, Equatable {
     /// Версия формата файла. Растёт, когда меняется смысл существующих полей;
     /// добавление новых полей версию не меняет — их подхватывает терпимый разбор.
     var schemaVersion: Int = AppSettings.currentSchemaVersion
     static let currentSchemaVersion = 3
+
+    var panelOrder = PanelBlock.allCases
 
     // Деньги
     var mode: SalaryMode = .monthly
@@ -438,6 +449,8 @@ struct AppSettings: Codable, Equatable {
         let d = AppSettings()
 
         schemaVersion = c.value(.schemaVersion, or: 0)
+
+        panelOrder = PanelBlock.restoredOrder(c.value(.panelOrder, or: [String]()))
 
         mode = c.value(.mode, or: d.mode)
         monthlyAmount = c.value(.monthlyAmount, or: d.monthlyAmount)
