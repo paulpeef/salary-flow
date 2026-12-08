@@ -113,10 +113,11 @@ private struct MeetingControls: View {
                 }
                 .frame(height: 16)
                 HStack(spacing: 5) {
-                    chip(recorder.recording ? "Остановить запись" : "Записать встречу",
+                    chip(recorder.recording ? "Остановить" : "Записать",
                          icon: recorder.recording ? "stop.fill" : "record.circle",
                          active: recorder.recording, run: recorder.toggle)
                         .disabled(recorder.busy)
+                        .accessibilityLabel(recorder.recording ? "Остановить запись" : "Записать встречу")
                     chip(recorder.canCopy && recorder.copiesEarlierMeeting ? "Скопировать предыдущую" : "Скопировать расшифровку",
                          icon: "doc.on.doc", run: recorder.copyAgain)
                         .disabled(!recorder.canCopy)
