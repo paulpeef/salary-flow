@@ -346,6 +346,33 @@ private final class MeetingClickButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+private struct MeetingRecordingButton: View {
+    @ObservedObject var recorder: MeetingRecorder
+
+    var body: some View {
+        let title = recorder.busy ? "Запись встречи обрабатывается" :
+            (recorder.recording ? "Остановить запись встречи" : "Записать встречу")
+        Button(action: recorder.toggle) {
+            Image(systemName: recorder.busy ? "hourglass" :
+                    (recorder.recording ? "stop.circle.fill" : "record.circle"))
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(recorder.busy ? Color.gray : .red)
+                .frame(width: 26, height: 20)
+                .background(.black.opacity(0.78), in: Capsule())
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(recorder.busy || !recorder.enabled)
+        .accessibilityLabel(title)
+        .help(recorder.status.isEmpty ? title : "\(title)\n\(recorder.status)")
+    }
+}
+
+private final class RecordingButtonHost: NSHostingView<MeetingRecordingButton> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 private final class MenuBandPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
@@ -363,6 +390,7 @@ final class MeetingIndicator {
     }
 
     private var panel: NSPanel?
+    private var recordingPanel: NSPanel?
     private var clickPanels: [NSPanel] = []
     private var opening = false
     private var hosting: NSHostingView<AnyView>?
@@ -393,6 +421,7 @@ final class MeetingIndicator {
         guard let badge,
               let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main else {
             clickPanels.forEach { $0.orderOut(nil) }
+            recordingPanel?.orderOut(nil)
             panel?.orderOut(nil)
             previous = nil
             return
@@ -439,6 +468,13 @@ final class MeetingIndicator {
             previous = badge
         }
         if !panel.isVisible { panel.orderFrontRegardless() }
+        if MeetingRecorder.shared.enabled {
+            let rect = CGRect(x: frame.minX - 24, y: frame.maxY - band * 0.56 - 12,
+                              width: 30, height: 24)
+            showRecordingButton(in: rect, beside: panel)
+        } else {
+            recordingPanel?.orderOut(nil)
+        }
         if badge.service == "Zoom", clickEnabled {
             // Separate hit windows leave the notch and the line over other apps click-through.
             let y = frame.maxY - band * 0.56 - 12
@@ -480,6 +516,26 @@ final class MeetingIndicator {
             await Task.detached(priority: .userInitiated) { ZoomMeetingWindow.show() }.value
             opening = false
         }
+    }
+
+    private func showRecordingButton(in rect: CGRect, beside indicator: NSPanel) {
+        let hit = recordingPanel ?? {
+            let hit = MenuBandPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                                    backing: .buffered, defer: false)
+            hit.title = "Запись встречи"
+            hit.isOpaque = false
+            hit.backgroundColor = .clear
+            hit.hasShadow = false
+            hit.level = NSWindow.Level(rawValue: indicator.level.rawValue + 1)
+            hit.collectionBehavior = indicator.collectionBehavior
+            let host = RecordingButtonHost(rootView: MeetingRecordingButton(recorder: .shared))
+            host.sizingOptions = []
+            hit.contentView = host
+            recordingPanel = hit
+            return hit
+        }()
+        if hit.frame != rect { hit.setFrame(rect, display: false) }
+        if !hit.isVisible { hit.orderFrontRegardless() }
     }
 
 }

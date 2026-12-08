@@ -43,6 +43,10 @@ struct MeetingSettings: View {
                 }
                 if recorder.enabled {
                     Toggle("Показывать в панели", isOn: $recorder.showInPanel)
+                    if showDevices {
+                        Text("Во время звонка кнопка слева от микрофона у чёлки запускает и останавливает запись встречи.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             if recorder.enabled {
