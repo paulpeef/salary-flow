@@ -44,7 +44,22 @@ struct MeetingSettings: View {
                 }
             }
             if recorder.enabled {
-                Section("Spokenly") {
+                Section("Расшифровка встреч") {
+                    Picker("Модель", selection: $recorder.engine) {
+                        ForEach(MeetingProcessing.Engine.allCases, id: \.self) { engine in
+                            Text(engine.title).tag(engine)
+                        }
+                    }
+                    .disabled(!recorder.canChangeEnabled)
+                    if recorder.engine == .spokenly {
+                        Text("Для подписей говорящих выбери в Spokenly модель с таймкодами слов, например Parakeet Ultra.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("Spokenly записывает звук. Wavo расшифровывает его на Mac. Если модели ещё не установлены, выполни команду в Терминале.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text("wavo pull " + recorder.engine.rawValue + " gigaam-vad")
+                            .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    }
                     Toggle("Сворачивать окно расшифровки после записи", isOn: $recorder.minimizeSpokenly)
                     MeetingControls(recorder: recorder, details: true)
                 }

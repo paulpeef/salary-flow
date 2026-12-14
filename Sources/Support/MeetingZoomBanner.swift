@@ -296,6 +296,20 @@ enum MeetingZoomBanner {
         return names.isEmpty ? nil : Observation(names: names, status: "tile-caption-border")
     }
 
+    enum Panel { case sharing, mini }
+
+    static func panelKind(title: String, layer: Int, frame: CGRect, layout: MeetingAX.Layout?,
+                          miniView: Bool, readTiles: Bool) -> Panel? {
+        guard readTiles else { return nil }
+        if title == "zoom floating video window" || layout?.floating == true { return .sharing }
+        if layout?.miniWindow == true { return .mini }
+        // Zoom's minimal view is an untitled floating video surface (e.g. 240×135).
+        // Never infer it from a small window or the application menu alone.
+        guard miniView, title.isEmpty, layer == 3, frame.width >= 120, frame.height >= 68,
+              (1.25...2.05).contains(frame.width / frame.height) else { return nil }
+        return .mini
+    }
+
     static func observe(reading: MeetingAX.Reading, readTiles: Bool) async -> Observation {
         guard CGPreflightScreenCaptureAccess() else { return Observation(status: "screen-permission") }
         guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) else {
@@ -309,25 +323,28 @@ enum MeetingZoomBanner {
         }
         var samples: [Observation] = []
         for window in content.windows {
-            guard MeetingAX.zoomIDs.contains(window.owningApplication?.bundleIdentifier ?? "") else { continue }
+            guard let app = window.owningApplication, MeetingAX.zoomIDs.contains(app.bundleIdentifier) else { continue }
             let matching = readTiles ? reading.tiles.filter { matches(pid: $0.pid, frame: $0.windowFrame, window: window) } : []
             let layout = reading.layouts.first { matches(pid: $0.pid, frame: $0.frame, window: window) }
             let title = (window.title ?? "").lowercased()
-            let panel = readTiles && (title == "zoom floating video window" || layout?.floating == true)
+            let panel = panelKind(title: title, layer: window.windowLayer, frame: window.frame, layout: layout,
+                                  miniView: reading.miniViewPIDs.contains(app.processID), readTiles: readTiles)
             let meeting = window.windowLayer == 0 && window.frame.width >= 240 &&
                 ["meeting", "конференц", "webinar", "вебинар"].contains(where: title.contains)
-            guard panel || !matching.isEmpty || meeting else { continue }
+            guard panel != nil || !matching.isEmpty || meeting else { continue }
             samples.append(await observe(window: window, tiles: matching, panel: panel, layout: layout))
         }
-        guard !samples.isEmpty else { return Observation(status: "window-unavailable") }
+        guard !samples.isEmpty else {
+            return Observation(status: reading.miniViewPIDs.isEmpty ? "window-unavailable" : "mini-window-unmatched")
+        }
         // Prefer explicit speaker evidence over the inferred speaker-view caption.
-        let direct = samples.filter { !$0.names.isEmpty && !["sharing-panel", "featured-tile"].contains($0.status) }
+        let direct = samples.filter { !$0.names.isEmpty && !["sharing-panel", "mini-window", "mini-caption", "featured-tile"].contains($0.status) }
         let named = direct.isEmpty ? samples.filter { !$0.names.isEmpty } : direct
         if let first = named.first {
             let names = Set(named.flatMap(\.names))
             return Observation(names: names, status: names.count == 1 ? first.status : "ambiguous", capturedAt: first.capturedAt)
         }
-        if let sample = samples.first(where: { ["multiple-featured", "featured-unconfirmed", "featured-muted"].contains($0.status) }) { return sample }
+        if let sample = samples.first(where: { ["mini-unconfirmed", "multiple-featured", "featured-unconfirmed", "featured-muted"].contains($0.status) }) { return sample }
         if let sample = samples.first(where: { $0.status == "no-border" }) { return sample }
         if samples.contains(where: { $0.status == "no-banner" }) {
             return Observation(status: readTiles && !reading.tiles.isEmpty ? "tile-window-unmatched" : "no-banner")
@@ -335,11 +352,11 @@ enum MeetingZoomBanner {
         return Observation(status: "capture-failed")
     }
 
-    private static func observe(window: SCWindow, tiles matching: [MeetingAX.Tile], panel: Bool, layout: MeetingAX.Layout?) async -> Observation {
+    private static func observe(window: SCWindow, tiles matching: [MeetingAX.Tile], panel: Panel?, layout: MeetingAX.Layout?) async -> Observation {
         let config = SCStreamConfiguration()
-        let width = window.frame.width, height = matching.isEmpty && !panel ? min(180, window.frame.height) : window.frame.height
+        let width = window.frame.width, height = matching.isEmpty && panel == nil ? min(180, window.frame.height) : window.frame.height
         config.sourceRect = CGRect(x: 0, y: 0, width: width, height: height)
-        config.width = Int(min(2400, width * 1.5))
+        config.width = Int(min(2400, width * (panel == .mini ? 2 : 1.5)))
         config.height = max(1, Int(height * CGFloat(config.width) / width))
         config.showsCursor = false
         config.ignoreShadowsSingleWindow = true
@@ -360,14 +377,17 @@ enum MeetingZoomBanner {
         try? VNImageRequestHandler(cgImage: image).perform([req])
         let banners = Set((req.results ?? []).compactMap { $0.topCandidates(1).first.flatMap { MeetingAX.speakerName($0.string) } })
         if banners.isEmpty, layout?.fixedVideo != true {
-            if panel, let name = floatingSpeaker(in: image, window: window.frame, tiles: matching, layout: layout) {
-                return Observation(names: [name], status: "sharing-panel", capturedAt: capturedAt)
+            if let panel, let name = floatingSpeaker(in: image, window: window.frame, tiles: matching, layout: layout) {
+                let hasTileName = !(layout?.roster.isEmpty ?? matching.isEmpty)
+                let status = panel == .sharing ? "sharing-panel" : (hasTileName ? "mini-window" : "mini-caption")
+                return Observation(names: [name], status: status, capturedAt: capturedAt)
             }
-            if !panel, let layout, var observation = featuredObservation(in: image, window: window.frame, tiles: matching, layout: layout) {
+            if panel == nil, let layout, var observation = featuredObservation(in: image, window: window.frame, tiles: matching, layout: layout) {
                 observation.capturedAt = capturedAt
                 return observation
             }
         }
+        if banners.isEmpty, panel == .mini { return Observation(status: "mini-unconfirmed", capturedAt: capturedAt) }
         return Observation(names: banners, status: banners.isEmpty ? (matching.isEmpty ? "no-banner" : "no-border") : "banner", capturedAt: capturedAt)
     }
 }

@@ -3,6 +3,45 @@ import SwiftUI
 
 func checkMeetingTranscripts(_ check: (String, Bool) -> Void) {
     let date = Date(timeIntervalSince1970: 1_000)
+    let file = URL(fileURLWithPath: "/tmp/meeting/system.wav")
+    check("модели не подменяют расшифровки друг друга",
+          Set(MeetingProcessing.Engine.allCases.map { $0.cache(file) }).count == 3 &&
+          MeetingProcessing.Engine.spokenly.cache(file).lastPathComponent == "system.json")
+    let wavo = MeetingProcessing.WavoOutput(text: "Привет, Zoom! Да.", tokens: [
+        .init(piece: "▁При", start_ms: 120), .init(piece: "вет", start_ms: 180), .init(piece: ",", start_ms: 200),
+        .init(piece: "▁", start_ms: 310), .init(piece: "Zoom!", start_ms: 360), .init(piece: "▁Да.", start_ms: 5010)
+    ])
+    let timedWords = try? wavo.words(duration: 5.1)
+    check("Wavo собирает слова с пунктуацией и переводит миллисекунды в секунды",
+          timedWords?.map(\.text) == ["Привет,", "Zoom!", "Да."] && timedWords?.map(\.start) == [0.12, 0.36, 5.01])
+    check("Wavo не растягивает слово на паузу и за пределы записи",
+          (timedWords?.dropFirst().first?.end ?? 99) < 1 && timedWords?.last?.end == 5.1)
+    check("пустая дорожка Wavo допустима",
+          (try? MeetingProcessing.WavoOutput(text: "", tokens: []).words(duration: 10))?.isEmpty == true)
+    check("текст Wavo без меток не получает выдуманное время",
+          (try? MeetingProcessing.WavoOutput(text: "Речь", tokens: []).words(duration: 10)) == nil)
+    check("непоследовательное время Wavo отвергается",
+          (try? MeetingProcessing.WavoOutput(text: "Да нет", tokens: [
+              .init(piece: "▁Да", start_ms: 500), .init(piece: "▁нет", start_ms: 200)
+          ]).words(duration: 10)) == nil)
+    let block = MeetingWord(start: 0, end: 2694.65, text: "Вся встреча")
+    let brief = MeetingWord(start: 0, end: 1, text: "Привет")
+    check("один длинный сегмент Spokenly не считается одним словом", MeetingProcessing.lacksTurnTiming([block]))
+    check("короткий ответ и пустая дорожка не требуют предупреждения",
+          !MeetingProcessing.lacksTurnTiming([brief]) && !MeetingProcessing.lacksTurnTiming([]))
+    let captions = (0...7).map {
+        ZoomSample(time: date.addingTimeInterval(Double($0)), names: ["anna"], status: "mini-caption", windows: 2, nodes: 43)
+    }
+    let restored = ZoomSample(time: date.addingTimeInterval(8), names: [], status: "no-border", windows: 2, nodes: 73, roster: ["Anna", "Boris"])
+    let miniSamples = MeetingProcessing.confirmMiniCaptions(captions + [restored])
+    check("имя из мини-окна подтверждается после разворачивания", miniSamples.first?.names == ["Anna"])
+    check("встреча целиком в мини-окне требует повторения подписи",
+          MeetingProcessing.confirmMiniCaptions([captions[0]])[0].names.isEmpty &&
+          MeetingProcessing.confirmMiniCaptions(captions).allSatisfy { $0.names == ["anna"] })
+    let wrong = ZoomSample(time: date, names: ["Other"], status: "mini-caption", windows: 2, nodes: 43)
+    check("посторонняя подпись не попадает в имена", MeetingProcessing.confirmMiniCaptions([wrong, restored])[0].names.isEmpty)
+    let miniText = MeetingTranscript.render(mic: [], system: [brief], turns: [], samples: miniSamples, micStart: date, systemStart: date)
+    check("устойчивая подпись мини-окна доходит до расшифровки", miniText.contains("Anna — Привет"))
     let plain = MeetingClipboard.textForCopy("[00:00:05] Я — код [00:01:15]\n[00:02:00] Голос 1 — ответ\n\nЧат встречи\n[12:31:01] А — привет")
     check("тайм-коды убраны только у реплик копии", plain == "Я — код [00:01:15]\nГолос 1 — ответ\n\nЧат встречи\n[12:31:01] А — привет")
     var layout = MeetingAX.Layout(pid: 1, frame: nil)

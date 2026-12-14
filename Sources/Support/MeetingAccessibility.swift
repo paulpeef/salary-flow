@@ -171,6 +171,7 @@ enum MeetingAX {
         }
 
         var floating = false
+        var miniWindow = false
         var mainMeeting = false
         enum ViewMode: String {
             case speaker, gallery, dynamicGallery, multiSpeaker, immersive, other
@@ -188,6 +189,9 @@ enum MeetingAX {
             for label in labels where !label.isEmpty {
                 let lower = label.lowercased()
                 let firstLine = String(lower.prefix(while: { !$0.isNewline }))
+                if (role == "AXButton" || role == "AXMenuButton") && ZoomMeetingWindow.isExpandCommand(firstLine) {
+                    miniWindow = true
+                }
                 if ["stop share", "stop sharing", "viewing ", "you are screen sharing", "остановить демонстрацию", "вы просматриваете"].contains(where: firstLine.hasPrefix)
                     || firstLine.contains("is sharing their screen") { sharing = true }
                 if role == "AXButton" {
@@ -234,12 +238,13 @@ enum MeetingAX {
         }
 
         func solePeer(myName: String) -> String? {
-            guard !layouts.contains(where: { $0.sharing || $0.floating }) else { return nil }
+            guard miniViewPIDs.isEmpty, !layouts.contains(where: { $0.sharing || $0.floating || $0.miniWindow }) else { return nil }
             let meetings = layouts.filter { $0.mainMeeting || !$0.participantCounts.isEmpty }
             guard meetings.count == 1 else { return nil }
             return meetings[0].peer(myName: myName)
         }
         var layouts = [Layout]()
+        var miniViewPIDs = Set<pid_t>()
         var tiles = [Tile]()
         var names = Set<String>()
         var nodes = 0
@@ -247,7 +252,7 @@ enum MeetingAX {
         var status = "zoom-absent"
     }
 
-    static func readZoom() -> Reading {
+    static func readZoom(readTiles: Bool) -> Reading {
         var result = Reading()
         guard AXIsProcessTrusted() else { result.status = "access-denied"; return result }
         let deadline = ProcessInfo.processInfo.systemUptime + 0.7
@@ -299,6 +304,11 @@ enum MeetingAX {
                 let pending = Set(queue.dropFirst(index).map { $0.1 })
                 for layout in result.layouts.indices where result.layouts[layout].pid == running.processIdentifier {
                     result.layouts[layout].complete = !pending.contains(layout)
+                }
+                // The untitled mini window can expose only AXUnknown. Its mode
+                // is still visible in the Meeting menu without opening it.
+                if readTiles, ZoomMeetingWindow.exitMiniViewItem(in: app) != nil {
+                    result.miniViewPIDs.insert(running.processIdentifier)
                 }
             }
         }

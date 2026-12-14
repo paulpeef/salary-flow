@@ -78,6 +78,9 @@ import Foundation
     private let recordings = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appending(path: "Spokenly/MeetingRecordings")
     @Published private(set) var enabled = UserDefaults.standard.object(forKey: "meetings.enabled") as? Bool ?? true
+    @Published var engine = MeetingProcessing.Engine(rawValue: UserDefaults.standard.string(forKey: "meetings.engine") ?? "") ?? .spokenly {
+        didSet { UserDefaults.standard.set(engine.rawValue, forKey: "meetings.engine") }
+    }
     @Published var showInPanel = UserDefaults.standard.object(forKey: "meetings.showInPanel") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showInPanel, forKey: "meetings.showInPanel") }
     }
@@ -377,7 +380,8 @@ import Foundation
                         if useBanner || readTileFrames { screenGranted = CGPreflightScreenCaptureAccess() }
                     }
                     var sampleTime = Date()
-                    var result = await Task.detached(priority: .utility) { MeetingAX.readZoom() }.value
+                    let readTiles = readTileFrames
+                    var result = await Task.detached(priority: .utility) { MeetingAX.readZoom(readTiles: readTiles) }.value
                     let rosterTime = Date()
                     let peer = result.solePeer(myName: myZoomName)
                     if result.names.isEmpty, let (name, date) = announcements.latest, abs(date.timeIntervalSinceNow) < 1.3 {
@@ -401,6 +405,8 @@ import Foundation
                     try handle.write(contentsOf: bytes)
                     if let peer = sample.peer, sample.names.isEmpty {
                         zoomStatus = "Собеседник в Zoom: " + peer
+                    } else if ["mini-window", "mini-caption"].contains(sample.status), let name = sample.names.first {
+                        zoomStatus = "В мини-окне Zoom: " + name
                     } else if sample.status == "sharing-panel", let name = sample.names.first {
                         zoomStatus = "На плавающей плитке Zoom: " + name
                     } else if sample.status == "featured-tile", let name = sample.names.first {
@@ -409,6 +415,8 @@ import Foundation
                         zoomStatus = (sample.names.count == 1 ? "Zoom: " : "Zoom выделяет несколько участников: ") + sample.names.joined(separator: ", ")
                     } else {
                         switch result.status {
+                        case "mini-window-unmatched": zoomStatus = "Zoom свёрнут. Не вижу мини-окно с видео."
+                        case "mini-unconfirmed": zoomStatus = "Вижу мини-окно Zoom. Имя пока не подтверждено."
                         case "multiple-featured": zoomStatus = "Zoom увеличил несколько плиток. Жду выделения одного говорящего."
                         case "featured-unconfirmed": zoomStatus = "Вижу крупную плитку. Имя на ней пока не подтверждено."
                         case "featured-muted": zoomStatus = "На крупной плитке выключен микрофон. Жду признака речи."
@@ -523,11 +531,12 @@ import Foundation
         let dir = pending.removeFirst()
         processing = dir
         let prepareProfiles = useSavedVoices
+        let selectedEngine = engine
         let saved = prepareProfiles ? savedVoices : [:]
         Task {
             do {
-                let (text, examples) = try await Task.detached(priority: .utility) {
-                    try await MeetingProcessing.process(dir, saved: saved, prepareProfiles: prepareProfiles)
+                let (text, examples, limitedTiming) = try await Task.detached(priority: .utility) {
+                    try await MeetingProcessing.process(dir, engine: selectedEngine, saved: saved, prepareProfiles: prepareProfiles)
                 }.value
                 if dir.lastPathComponent >= (publishedResult?.lastPathComponent ?? "") {
                     publishedResult = dir
@@ -537,9 +546,12 @@ import Foundation
                 }
                 if dir == lastFolder { lastProcessingError = nil }
                 let verified = deliver(text, from: dir)
-                notice.show("Расшифровка готова",
-                            detail: verified ? "Текст скопирован в буфер обмена." : "Текст сохранён в файле встречи.",
-                            icon: verified ? "checkmark.circle" : "doc.text")
+                let delivery = verified ? "Текст скопирован в буфер обмена." : "Текст сохранён в файле встречи."
+                if limitedTiming {
+                    notice.show("Имена могут быть пропущены", detail: delivery + " Spokenly вернул дорожку без таймкодов реплик.")
+                } else {
+                    notice.show("Расшифровка готова", detail: delivery, icon: verified ? "checkmark.circle" : "doc.text")
+                }
             } catch {
                 let reason = error.localizedDescription
                 if dir == lastFolder { lastProcessingError = reason }

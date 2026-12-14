@@ -57,6 +57,20 @@ func checkZoomTiles(_ check: (String, Bool) -> Void) {
     check("мини-окно Zoom сохраняет индикатор", mini.miniWindow)
     check("команда разворачивания Zoom на русском", ZoomMeetingWindow.isExpandCommand("Выйти из минимального представления"))
     check("кнопки устройств не разворачивают Zoom", !ZoomMeetingWindow.isExpandCommand("Start video"))
+    let miniFrame = CGRect(x: 648, y: 156, width: 240, height: 135)
+    func kind(_ title: String = "", layer: Int = 3, frame: CGRect = miniFrame, menu: Bool = true,
+              enabled: Bool = true, layout: MeetingAX.Layout? = nil) -> MeetingZoomBanner.Panel? {
+        MeetingZoomBanner.panelKind(title: title, layer: layer, frame: frame, layout: layout, miniView: menu, readTiles: enabled)
+    }
+    check("безымянное окно Zoom в минимальном режиме без AX-плиток", kind() == .mini)
+    check("одного размера окна Zoom недостаточно", kind(menu: false) == nil)
+    check("вспомогательные окна Zoom пропускаются", kind("zoom workplace") == nil && kind(layer: 0) == nil &&
+          kind(frame: CGRect(x: 0, y: 0, width: 300, height: 40)) == nil)
+    check("проверка мини-окна отключается вместе с чтением плиток", kind(enabled: false) == nil)
+    check("плавающее окно при демонстрации распознаётся отдельно", kind("zoom floating video window", menu: false) == .sharing)
+    var miniLayout = MeetingAX.Layout(pid: 1, frame: miniFrame, complete: true)
+    miniLayout.inspect(role: "AXMenuButton", labels: ["Показать полноэкранное окно конференции"])
+    check("кнопка разворачивания в самом окне", kind(menu: false, layout: miniLayout) == .mini)
     let parsed = MeetingAX.tileName(role: "Video render", labels: ["Example Person, Computer audio unmuted, Video on"])
     check("из плитки Zoom читается только имя", parsed == "Example Person")
     check("строка списка участников не считается плиткой",
@@ -106,6 +120,20 @@ func checkZoomTiles(_ check: (String, Bool) -> Void) {
                                y: (window.maxY - large.frame.maxY + 8) * 2)
     CTLineDraw(CTLineCreateWithAttributedString(label), ctx)
     let screenshot = ctx.makeImage()!
+    let miniContext = CGContext(data: nil, width: 480, height: 270, bitsPerComponent: 8, bytesPerRow: 480 * 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    miniContext.setFillColor(gray: 0, alpha: 1)
+    miniContext.fill(CGRect(x: 0, y: 0, width: 480, height: 270))
+    func miniSpeaker() -> String? {
+        MeetingZoomBanner.floatingSpeaker(in: miniContext.makeImage()!, window: miniFrame, tiles: [], layout: nil)
+    }
+    check("имя из прошлого кадра не переносится на пустое видео", miniSpeaker() == nil)
+    miniContext.textPosition = CGPoint(x: 14, y: 14)
+    CTLineDraw(CTLineCreateWithAttributedString(label), miniContext)
+    check("подпись мини-окна 240×135 читается без дерева плиток", miniSpeaker() == stageTile.name)
+    miniContext.textPosition = CGPoint(x: 240, y: 156)
+    CTLineDraw(CTLineCreateWithAttributedString(label), miniContext)
+    check("две подписи в мини-окне неоднозначны", miniSpeaker() == nil)
     func observe(_ layout: MeetingAX.Layout, _ stage: [MeetingAX.Tile]? = nil) -> MeetingZoomBanner.Observation? {
         MeetingZoomBanner.featuredObservation(in: screenshot, window: window, tiles: thumbnails + (stage ?? [stageTile]), layout: layout)
     }

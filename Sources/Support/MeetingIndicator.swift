@@ -236,9 +236,23 @@ private enum CallProbe {
 enum ZoomMeetingWindow {
     static func isExpandCommand(_ label: String) -> Bool {
         let text = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return ["show full meeting window", "exit minimal view", "exit minimal video", "show meeting",
+        return ["show full meeting window", "show full meeting", "exit minimal view", "exit minimal video", "show meeting",
+                "показать полноэкранное окно конференции",
                 "back to meeting", "открыть окно конференции на полный экран", "выйти из минимального видео",
                 "выйти из минимального представления", "показать конференцию", "вернуться к конференции"].contains(text)
+    }
+
+    static func exitMiniViewItem(in root: AXUIElement) -> AXUIElement? {
+        guard let bar = MeetingAX.element(root, "AXMenuBar"),
+              let meeting = MeetingAX.children(bar).first(where: {
+                  ["meeting", "конференция"].contains(MeetingAX.text($0, "AXTitle").lowercased())
+              }) else { return nil }
+        for menu in MeetingAX.children(meeting) {
+            if let item = MeetingAX.children(menu).first(where: {
+                isExpandCommand(MeetingAX.text($0, "AXTitle")) && MeetingAX.value($0, "AXEnabled") as? Bool == true
+            }) { return item }
+        }
+        return nil
     }
 
     private static func isMain(_ window: AXUIElement) -> Bool {
@@ -302,17 +316,7 @@ enum ZoomMeetingWindow {
         for app in MeetingAX.zoomIDs.flatMap({ NSRunningApplication.runningApplications(withBundleIdentifier: $0) }) {
             let root = AXUIElementCreateApplication(app.processIdentifier)
             AXUIElementSetMessagingTimeout(root, 0.25)
-            if let bar = MeetingAX.element(root, "AXMenuBar"),
-               let meeting = MeetingAX.children(bar).first(where: {
-                   ["meeting", "конференция"].contains(MeetingAX.text($0, "AXTitle").lowercased())
-               }) {
-                for menu in MeetingAX.children(meeting) {
-                    if let exit = MeetingAX.children(menu).first(where: {
-                        MeetingAX.value($0, "AXEnabled") as? Bool == true &&
-                            isExpandCommand(MeetingAX.text($0, "AXTitle"))
-                    }), expand(exit, root: root, app: app) { return }
-                }
-            }
+            if let exit = exitMiniViewItem(in: root), expand(exit, root: root, app: app) { return }
             let windows = MeetingAX.children(root, "AXWindows")
             // The hidden main window can coexist with the floating video window.
             // Leave mini mode first, then resolve the newly restored AX window.
