@@ -222,6 +222,7 @@ import Foundation
 
     func toggle() {
         guard !busy, enabled || recording else { return }
+        MeetingIndicator.shared.dismissReminder()
         controlGranted = MeetingAX.permission()
         guard controlGranted else {
             status = controlHint

@@ -2,6 +2,18 @@ import AppKit
 import CoreText
 
 func checkZoomTiles(_ check: (String, Bool) -> Void) {
+    var reminder = RecordingReminder()
+    func due(_ time: TimeInterval, _ service: String? = "Zoom", preview: Bool = false, recording: Bool = false) -> Bool {
+        reminder.isDue(service: service, preview: preview, recording: recording, now: time)
+    }
+    check("предпросмотр не запускает отсчёт", !due(0, preview: true) && !due(200))
+    check("напоминание через две минуты", !due(319.9) && due(320) && due(330))
+    reminder.dismiss()
+    check("крестик действует до конца звонка", !due(500) && !due(510, nil))
+    check("ручная запись исключает напоминание и после остановки", !due(520) && !due(530, recording: true) && !due(700))
+    check("смена сервиса запускает новый отсчёт", !due(710, "Meet") && due(830, "Meet"))
+    check("новый звонок того же сервиса", !due(840, nil) && !due(850, "Meet") && due(970, "Meet"))
+
     var devices = CallDevices()
     devices.read("Mute, currently unmuted", zoom: true)
     devices.read("Start Video (⌘⇧V)", zoom: true)

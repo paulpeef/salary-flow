@@ -346,6 +346,55 @@ enum ZoomMeetingWindow {
     }
 }
 
+struct RecordingReminder {
+    private var service: String?
+    private var started: TimeInterval = 0
+    private var dismissed = false
+
+    mutating func dismiss() { dismissed = true }
+
+    mutating func isDue(service: String?, preview: Bool, recording: Bool, now: TimeInterval) -> Bool {
+        let active = preview ? nil : service
+        if active != self.service {
+            self.service = active
+            started = now
+            dismissed = false
+        }
+        if recording { dismiss() }
+        return active != nil && !dismissed && now - started >= 120
+    }
+}
+
+private struct RecordingPrompt: View {
+    let start: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: start) {
+                Label("Начать запись?", systemImage: "record.circle")
+                    .font(.headline)
+                    .padding(.vertical, 5)
+            }
+            .buttonStyle(.borderedProminent)
+            Button(action: dismiss) {
+                Image(systemName: "xmark")
+                    .frame(width: 26, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Закрыть до конца звонка")
+        }
+        .padding(10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .fixedSize()
+    }
+}
+
+private final class RecordingPromptHost: NSHostingView<RecordingPrompt> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 private final class MeetingClickButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
@@ -389,6 +438,8 @@ final class MeetingIndicator {
 
     private var panel: NSPanel?
     private var recordingPanel: NSPanel?
+    private var reminder = RecordingReminder()
+    private var prompt: NSPanel?
     private var clickPanels: [NSPanel] = []
     private var opening = false
     private var hosting: NSHostingView<AnyView>?
@@ -415,9 +466,44 @@ final class MeetingIndicator {
         }
     }
 
+    func dismissReminder() {
+        reminder.dismiss()
+        prompt?.orderOut(nil)
+    }
+
+    private func updateReminder(_ badge: Badge?, on screen: NSScreen?) {
+        let recorder = MeetingRecorder.shared
+        let due = reminder.isDue(service: badge?.service, preview: badge?.devices.preview ?? false,
+                                 recording: recorder.recording, now: ProcessInfo.processInfo.systemUptime)
+        guard due, let screen, recorder.enabled, !recorder.busy else {
+            prompt?.orderOut(nil)
+            return
+        }
+        if prompt == nil {
+            let view = RecordingPromptHost(rootView: RecordingPrompt(start: { [weak self] in
+                guard self?.prompt?.isVisible == true, recorder.enabled, !recorder.busy, !recorder.recording else { return }
+                recorder.toggle()
+            }, dismiss: { [weak self] in self?.dismissReminder() }))
+            let window = NSPanel(contentRect: CGRect(origin: .zero, size: view.fittingSize),
+                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = true
+            window.level = .statusBar
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            window.contentView = view
+            prompt = window
+        }
+        guard let prompt else { return }
+        let origin = CGPoint(x: screen.visibleFrame.minX + 16, y: screen.visibleFrame.maxY - prompt.frame.height - 16)
+        if prompt.frame.origin != origin { prompt.setFrameOrigin(origin) }
+        if !prompt.isVisible { prompt.orderFrontRegardless() }
+    }
+
     private func display(_ badge: Badge?) {
-        guard let badge,
-              let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main else {
+        let targetScreen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main
+        updateReminder(badge, on: targetScreen)
+        guard let badge, let screen = targetScreen else {
             clickPanels.forEach { $0.orderOut(nil) }
             recordingPanel?.orderOut(nil)
             panel?.orderOut(nil)
